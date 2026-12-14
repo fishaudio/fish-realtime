@@ -65,7 +65,7 @@ The published tables, with their notes, are in [RESULTS.md](RESULTS.md).
 `results` it prints the published numbers; each Fish setting you run adds its own measured row.
 
 - **Other models.** Table 1 quotes the technical report (Table 4) for other reports' numbers and adds our own runs of seven more models. Table 2 holds our own runs of every model. Each of our runs is one run per model, in December 2026, with the data, prompts and scorers in this package. A model shows the setting with the best mean over the six benchmarks: thinking on or off, greedy or sampled, and for duplex models with or without their official delegation mode.
-- **Fish rows.** Table 1's Fish row is quoted from the [technical report](../../docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf): Table 4, and Table 8 for AudioMC under the DeepSeek V4.1 Flash judge that every row here uses. Its MMAU-Pro is our own run (one run, 8,192-token output cap); the technical report has no MMAU-Pro. Table 2's Fish row is the hosted API with default settings, run on December 11-12, 2026. Its turn detector ticked every 160 ms, not the open-weight ATD's 320 ms.
+- **Fish rows.** Table 1's Fish row is quoted from the [technical report](../../docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf): Table 4, and Table 8 for AudioMC under the DeepSeek V4.1 Flash judge that every row here uses. Its MMAU-Pro is our own run (one run, 8,192-token output cap); the technical report has no MMAU-Pro. Table 2's Fish row, Fish Audio Realtime1-Mini (API), is the hosted API with default settings, run on December 11-12, 2026. Its turn detector ticked every 160 ms, not the open-weight ATD's 320 ms. Results for the open-weight Realtime1-Mini will be added later.
 - **Runs.** `--runs N` repeats every item; `report` averages the runs and bootstraps items.
 - **Resuming.** A rerun with the same arguments asks only the unanswered items. Model silence after every reminder ("no answer after N requests") is final and counts as a wrong answer; other errors are asked again. A row that still fails at scoring time counts as wrong. `score` skips a run with fewer than all items, or with more than half of them failed.
 
@@ -141,7 +141,7 @@ fish-rt-eval report --out results --markdown tables.md --json tables.json
 ```
 
 Each item is played into a live session at 1x speed and the server's turn detection decides when to answer; text
-questions follow the audio. Table 2 then gets a **Fish Audio Realtime1-Mini (this package)** row.
+questions follow the audio. Table 2 then gets a **Fish Audio Realtime1-Mini (API, this package)** row.
 
 ## What will not reproduce bit for bit
 

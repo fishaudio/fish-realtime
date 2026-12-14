@@ -102,7 +102,7 @@ def test_published_tables_without_runs():
     out = tables({})
     lines = out["markdown"].splitlines()
     assert "| **Fish Audio Realtime1-Mini" in next(l for l in lines if "84.3 [83.3, 85.2]" in l)
-    assert any(l.startswith("| **Fish Audio Realtime1-Miniᶜ** | 99.4 | 49.1 | 64.9 | 56.1 | 74.9 | 51.1 |") for l in lines)
+    assert any(l.startswith("| **Fish Audio Realtime1-Miniᶜ (API)** | 99.4 | 49.1 | 64.9 | 56.1 | 74.9 | 51.1 |") for l in lines)
     assert any(l.startswith("| AmphionLive-1.0-9Bᴼ (delegation) | 58.4 | 5.5 | 52.0 | 46.1 | 50.1 | 44.2 |") for l in lines)
     assert "this package" not in out["markdown"].split("## Table 2")[1].split("\n\n")[1]
     assert out["json"] == {"fish_thinker": None, "fish_realtime": None}

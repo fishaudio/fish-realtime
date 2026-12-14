@@ -4,8 +4,8 @@ The published results of Fish Audio's models and other models, December 2026:
 
 - **Table 1** is offline: the whole clip goes in and text comes out. Fish's row is Fish Audio Realtime1-Mini-Thinker,
   the open speech-in, text-out model.
-- **Table 2** is full duplex: audio is streamed at real-time speed. Fish's row is Fish Audio Realtime1-Mini, the
-  full-duplex voice agent (hosted API).
+- **Table 2** is full duplex: audio is streamed at real-time speed. Fish's row is Fish Audio Realtime1-Mini (API),
+  the full-duplex voice agent through our hosted API; results for the open-weight Realtime1-Mini will be added later.
 
 [README.md](README.md) explains how the rows were obtained and how to measure Fish's settings yourself.
 `fish-rt-eval report` prints the same tables, and `python -m fish_realtime_eval.charts figures` redraws the
@@ -45,11 +45,11 @@ Ours (evaluated): our own runs, one per model, with the same data, prompts and s
 
 ## Table 2. Full-duplex voice agents (audio streamed at real-time speed)
 
-![Table 2 as bar charts](figures/table2-d5e0d0c9.svg)
+![Table 2 as bar charts](figures/table2-1c30bf35.svg)
 
 | Model | BBA ↑ | AudioMC ↑ | MMAU test-mini ↑ | MMAR ↑ | MMSU ↑ | MMAU-Pro ↑ |
 |---|---|---|---|---|---|---|
-| **Fish Audio Realtime1-Miniᶜ** | 99.4 | 49.1 | 64.9 | 56.1 | 74.9 | 51.1 |
+| **Fish Audio Realtime1-Miniᶜ (API)** | 99.4 | 49.1 | 64.9 | 56.1 | 74.9 | 51.1 |
 | Sophon v2ᴼ | 96.8 | 14.4 | 60.4 | 53.2 | 76.3 | 48.6 |
 | Higgs Realtime 1.5ᶜ | 84.1 | 22.3 | 63.1 | 54.3 | 58.1 | 52.8 |
 | MiniCPM-o 4.5ᴼ | 62.9 | 12.6 | 73.5 | 61.9 | 59.0 | 56.5 |
@@ -70,6 +70,6 @@ Input granularity: MiniCPM-o 4.5, Sage-Interaction and Realtime-Venus-Audio take
 
 BBA: LLM judge on the reply transcript. AudioMC: Audio MultiChallenge APR, DeepSeek V4.1 Flash judge with the official rubric prompts. MMAU, MMAR, MMSU: accuracy after extracting the final choice. MMAU-Pro: released official scorer.
 
-Fish Audio Realtime1-Mini: the hosted real-time API (api.fish.audio, model realtime-1-mini) with default settings (server turn detection, default instructions), run on December 11-12, 2026. Its turn detector ticked every 160 ms (from the sessions' event timestamps), not the open-weight ATD's 320 ms.
+Fish Audio Realtime1-Mini (API): the hosted real-time API (api.fish.audio, model realtime-1-mini) with default settings (server turn detection, default instructions), run on December 11-12, 2026. Its turn detector ticked every 160 ms (from the sessions' event timestamps), not the open-weight ATD's 320 ms. Results for the open-weight Realtime1-Mini will be added later.
 
 PersonaPlex 7B, PersonaPlex-RL, Moshika-RL: an extra rule reads spoken option answers for MMAU, MMAR and MMSU. VoiceChat 11B: MMAU-Pro open questions add "Answer the question in one short sentence."

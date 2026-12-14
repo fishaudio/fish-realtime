@@ -116,14 +116,16 @@ DUPLEX_NOTES = [
     "BBA: LLM judge on the reply transcript. AudioMC: Audio MultiChallenge APR, DeepSeek V4.1 Flash judge with the "
     "official rubric prompts. MMAU, MMAR, MMSU: accuracy after extracting the final choice. MMAU-Pro: released "
     "official scorer.",
-    "Fish Audio Realtime1-Mini: the hosted real-time API (api.fish.audio, model realtime-1-mini) with default settings "
-    "(server turn detection, default instructions), run on December 11-12, 2026. Its turn detector "
-    "ticked every 160 ms (from the sessions' event timestamps), not the open-weight ATD's 320 ms.",
+    "Fish Audio Realtime1-Mini (API): the hosted real-time API (api.fish.audio, model realtime-1-mini) with default "
+    "settings (server turn detection, default instructions), run on December 11-12, 2026. Its turn detector "
+    "ticked every 160 ms (from the sessions' event timestamps), not the open-weight ATD's 320 ms. Results for the "
+    "open-weight Realtime1-Mini will be added later.",
     "PersonaPlex 7B, PersonaPlex-RL, Moshika-RL: an extra rule reads spoken option answers for MMAU, MMAR and MMSU. "
     "VoiceChat 11B: MMAU-Pro open questions add \"Answer the question in one short sentence.\"",
 ]
 FISH_RT_NOTE = (
-    "Fish Audio Realtime1-Mini (this package): the hosted real-time API run with configs/duplex/fish_realtime.yaml; "
+    "Fish Audio Realtime1-Mini (API, this package): the hosted real-time API run with "
+    "configs/duplex/fish_realtime.yaml; "
     "means of the runs with 95% bootstrap intervals over items.")
 
 
@@ -237,10 +239,10 @@ def tables(settings: Dict[str, Any]) -> Dict[str, Any]:
     header2 = ["Model", *(f"{LABELS[b]} ↑" for b in DUPLEX_COLUMNS)]
     rows2 = []
     for i, (name, weights, delegation, *cells) in enumerate(DUPLEX):
-        label = f"{name}{weights}" + (" (delegation)" if delegation else "")
+        label = f"{name}{weights}" + (" (API)" if i == 0 else "") + (" (delegation)" if delegation else "")
         rows2.append([f"**{label}**" if i == 0 else label, *cells])
         if i == 0 and fish_rt:
-            rows2.append([f"**{name}{weights} (this package, {_runs_label(fish_rt['entry'])})**",
+            rows2.append([f"**{name}{weights} (API, this package, {_runs_label(fish_rt['entry'])})**",
                           *(_cell_ci(fish_rt["entry"], b) for b in DUPLEX_COLUMNS)])
 
     markdown = "\n\n".join([

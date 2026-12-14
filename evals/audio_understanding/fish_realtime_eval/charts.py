@@ -153,7 +153,8 @@ def offline_chart() -> str:
 
 
 def duplex_chart() -> str:
-    rows: List[Row] = [(name, weights + (" (delegation)" if delegation else ""), False, list(cells), i == 0)
+    rows: List[Row] = [(name, weights + (" (API)" if i == 0 else "") + (" (delegation)" if delegation else ""), False,
+                        list(cells), i == 0)
                        for i, (name, weights, delegation, *cells) in enumerate(DUPLEX)]
     return chart(
         "Table 2. Full-duplex voice agents (audio streamed at real-time speed)",
@@ -162,8 +163,8 @@ def duplex_chart() -> str:
         DUPLEX_COLUMNS, [(None, rows)],
         [f"{O} open weights, {C} commercial. (delegation): the model's official delegation mode; the voice model "
          "hands hard questions to a backend LLM (DeepSeek V4.1 Flash).",
-         "Fish: the hosted API with default settings, run on December 11-12, 2026; its turn detector ticked every "
-         "160 ms.",
+         "Fish Audio Realtime1-Mini (API): the hosted API with default settings, run on December 11-12, 2026; its turn "
+         "detector ticked every 160 ms. Results for the open-weight Realtime1-Mini will be added later.",
          "MiniCPM-o 4.5, Sage-Interaction and Realtime-Venus-Audio take audio in 1-second units. Full notes in "
          "RESULTS.md."])
 
