@@ -32,9 +32,11 @@
 
 ## Overview
 
-**Fish Realtime** is Fish Audio's open-weight repository for real-time, full-duplex voice-agent models, covering native audio reasoning, streaming turn detection, and associated technical reports. Models in this repository pair cleanly with [Fish Speech](https://github.com/fishaudio/fish-speech) for low-latency streaming text-to-speech.
+**Fish Realtime** is Fish Audio's open-weight repository for real-time, full-duplex voice-agent models, covering native audio reasoning, streaming turn detection, and associated technical reports. For self-hosted open-source deployments, models in this repository pair cleanly with [Fish Speech](https://github.com/fishaudio/fish-speech) for low-latency streaming text-to-speech.
 
-Try our hosted real-time voice agents at **[fish.ai](https://fish.ai)** / **[fish.audio](https://fish.audio)**.
+> [!NOTE]
+> **Hosted API Architecture (`fish.ai` / `fish.audio`)**
+> Our hosted real-time API does **not** use a standard TTS model for speech output—it runs our full-duplex **[Fish Audio Live 3](https://fish.audio/blog/introducing-live-3/)** as the voice interaction layer alongside Realtime1-Mini, making the hosted system a true full-duplex speech-to-speech model. Try it live at **[fish.ai](https://fish.ai)** / **[fish.audio](https://fish.audio)**.
 
 ## Models
 
