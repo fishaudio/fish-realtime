@@ -1,4 +1,4 @@
-"""Builders: public release -> the directory layout of eval/DATA_CONTRACT.md.
+"""Builders: public release -> the directory layout of DATA_CONTRACT.md (suite root).
 
 Each builder writes the manifest and audio of one benchmark into ``out`` (an empty directory) from the
 pinned sources in ``sources.py``, and returns a few counts for the log. The field mapping reproduces the

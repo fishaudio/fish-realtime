@@ -1,5 +1,10 @@
 # fish-rt-eval: audio-understanding evaluation
 
+> [!IMPORTANT]
+> This is a reference implementation released for the community. It does not represent our production
+> environment: the hosted service, its turn-detection version and its speech synthesis all differ, so scores are
+> not directly comparable.
+
 This is the code behind our two audio-understanding tables:
 
 - **Table 1, offline.** The whole clip goes in and text comes out. Benchmarks: MMAU test-mini, MMSU, MMAR and Big Bench Audio (BBA).
@@ -16,7 +21,7 @@ One command-line tool, `fish-rt-eval`, has three subcommands:
 ## Setup
 
 ```bash
-cd eval                        # every command below runs from eval/
+cd evals/audio_understanding   # every command below runs from here
 pip install -e .               # Python >= 3.10
 ```
 
@@ -67,7 +72,7 @@ Table 1 uses only MMAU, MMSU, MMAR and BBA, but
 each model's setting is picked by the mean over all six benchmarks, so run all six.
 
 - **Rows and settings.** A table row is a model. A model can have several settings (greedy, sampled or thinking for offline models; with or without delegation for duplex models). `report` shows the setting with the best six-benchmark mean, and `tables.json` lists every candidate.
-- **Fish rows.** The Fish duplex row is the hosted API with default settings, run on December 11-12, 2026. At that time the hosted system ran Realtime1-Mini without the full-duplex Fish Audio Live 3 voice layer, which was added later; its turn detector ticked every 160 ms, not the open-weight ATD's 320 ms. The Fish offline row and the other models' reported numbers are quoted from the [technical report](../docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf), Table 4.
+- **Fish rows.** The Fish duplex row is the hosted API with default settings, run on December 11-12, 2026. At that time the hosted system ran Realtime1-Mini without the full-duplex Fish Audio Live 3 voice layer, which was added later; its turn detector ticked every 160 ms, not the open-weight ATD's 320 ms. The Fish offline row and the other models' reported numbers are quoted from the [technical report](../../docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf), Table 4.
 - **Runs.** `--runs N` repeats every item; `report` averages the runs and bootstraps items. Our published rows are single runs: Big Bench Audio already asks every question three times.
 - **Resuming.** A rerun with the same arguments asks only the unanswered items. Some errors are final and count as wrong answers: model silence after every reminder ("no answer after N requests") and a gateway's HTTP 422 (silence, including after a delegated result). Other errors are asked again. A row that still fails at scoring time counts as wrong. `score` skips a run with fewer than all items, or with more than half of them failed.
 

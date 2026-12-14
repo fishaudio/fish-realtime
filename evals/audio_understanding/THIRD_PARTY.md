@@ -1,6 +1,6 @@
 # Third-party code, prompts and data
 
-This file covers material in `eval/` that comes from other projects. Everything else in `eval/` was written by
+This file covers material in `evals/audio_understanding/` that comes from other projects. Everything else in it was written by
 Fish Audio.
 
 ## Rules and prompts reimplemented or quoted

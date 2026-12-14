@@ -22,7 +22,7 @@ Full commit ids and sha256 pins are in `sources.py`. Several datasets are licens
 
 ## Changes from the releases
 
-The released data is turned into the manifests listed in `eval/DATA_CONTRACT.md`. The steps below change some values:
+The released data is turned into the manifests listed in `DATA_CONTRACT.md` (suite root). The steps below change some values:
 
 - **MMAU test-mini:**
   - The `(A) ` prefix is removed from each choice and answer, and so are leading spaces (4 items). The result matches the authors' JSON release text.
