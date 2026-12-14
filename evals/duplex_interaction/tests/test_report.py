@@ -14,7 +14,7 @@ CONFIGS = Path(__file__).resolve().parent.parent / "configs"
 A1, A2, A3 = ("Table A1. Full-Duplex-Bench v1.0", "Table A2. Full-Duplex-Bench v1.5 (overlap handling)",
               "Table A3. Cekura turn-taking-bench, public end-of-turn set, quiet condition")
 B1, B2, B3 = (t.replace("Table A", "Table B") for t in (A1, A2, A3))
-ATD, API = "Fish Audio ATD (320 ms) cascadeᴼ", "Fish Audio Realtime APIᴼ"
+ATD, API = "Fish Audio Realtime1-Mini-ATDᴼ", "Fish Audio Realtime1-Miniᶜ (API)"
 
 
 def test_round_half_up():
@@ -91,15 +91,15 @@ def test_this_run_follows_the_fish_row_of_its_part(tmp_path):
         rows = js[title]
         at = _models(rows).index(anchor) + 1
         row = rows[at]
-        assert row["model"] == mine["name"] + "ᴼ (this package)", title
+        assert row["model"] == (anchor[:-1] + ", this package)" if anchor.endswith(")") else anchor + " (this package)"), title
         assert (row["source"], row["this_run"], row["group"]) == (THIS_RUN, True, group)
         assert sum(r.get("this_run", False) for r in rows) == 1  # the other part's run is not in this table
         published_rows = [r for r in rows if not r.get("this_run")]
         assert len(published_rows) == len(rows) - 1
     assert js[B1][1]["cells"][0] == "0.500" and js[A1][1]["cells"][0] == "0.250"
-    assert _models(js[B3])[2:4] == [API, API + " (this package)"]  # B3 is in score order; the run follows the API row
+    assert _models(js[B3])[2:4] == [API, API[:-1] + ", this package)"]  # B3 is in score order; the run follows the API row
     assert js[B3][3]["cells"] == ["50.0", "100.0", "75.0", "1000"]
-    assert "| Fish Audio Realtime APIᴼ (this package) | 0.500 |" in built["markdown"]
+    assert "| Fish Audio Realtime1-Miniᶜ (API, this package) | 0.500 |" in built["markdown"]
     assert built["markdown"].split("\n", 1)[0].endswith("This run = scored with this package from the results under --out.")
 
 
@@ -113,7 +113,7 @@ def test_missing_subset_prints_dash_and_failures_are_noted(tmp_path):
     mine = [r for r in built["json"][B1] if r.get("this_run")]
     assert mine[0]["cells"][1] == "—" and mine[0]["cells"][0] == "0.500"
     assert not [r for r in built["json"][B3] if r.get("this_run")]  # no Cekura scores: no Cekura row
-    assert ("Fish Audio Realtime APIᴼ (this package), FDB v1.5 talking to other: 1 failed call left out "
+    assert ("Fish Audio Realtime1-Miniᶜ (API, this package), FDB v1.5 talking to other: 1 failed call left out "
             "(99 of 100 judged).") in built["markdown"]
 
 

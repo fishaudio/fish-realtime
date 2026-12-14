@@ -7,9 +7,9 @@ part, rows are grouped by how the model is run and compared only within a group.
 
 This package runs Fish Audio only. Every setting under ``--out`` (``<out>/<setting>/config.yaml`` with the scores
 ``score`` wrote to ``fdb/scores.json`` and ``cekura/scores.json``) adds one row per table it has scores for, right
-after the Fish Audio row of its part (``part`` in the config): Part A, after the ATD cascade row quoted from the ATD
-technical report; Part B, after the published Fish Audio Realtime API row. The row is named after the config with
-"(this package)" appended, and its source is "This run".
+after the Fish Audio row of its part (``part`` in the config): Part A, after the Fish Audio Realtime1-Mini-ATD row
+quoted from the ATD technical report; Part B, after the published Fish Audio Realtime1-Mini (API) row. The row is
+named after that Fish row with "this package" added, and its source is "This run".
 """
 
 from __future__ import annotations
@@ -97,7 +97,11 @@ def _ck(scores: dict) -> List[str]:
 
 
 def _name(entry: dict) -> str:
-    return entry["config"]["name"] + O + THIS_PACKAGE
+    """The name of the published Fish row of the setting's part, marked as this package's: "Fish Audio
+    Realtime1-Miniᶜ (API, this package)", "Fish Audio Realtime1-Mini-ATDᴼ (this package)"."""
+    part = entry["config"]["part"]
+    fish = next((p["fish_row"] for p in published()["parts"] if p["part"] == part), entry["config"]["name"] + O)
+    return fish[:-1] + ", this package)" if fish.endswith(")") else fish + THIS_PACKAGE
 
 
 def measured_cells(entry: dict, bench: str) -> Optional[List[str]]:

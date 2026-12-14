@@ -4,17 +4,19 @@
  "groups": {
   "api": "Hosted real-time APIs (public WebSocket, 20 ms real-time streaming)",
   "self_hosted": "Self-hosted real-time servers (20 ms real-time streaming, client on the same machine)",
-  "offline": "Open models, offline inference (official FDB protocol: input file in, time-aligned output file out)"
+  "offline_frame": "Open models, offline inference on 80 ms frames (official FDB protocol: input file in, time-aligned output file out)",
+  "offline_unit": "Open models, offline inference in 1-second units (official FDB protocol: input file in, time-aligned output file out)"
  },
  "parts": [
   {
    "part": "A",
-   "heading": "Part A. Fish Audio ATD (open weights, 320 ms turn detection)",
+   "heading": "Part A. Fish Audio Realtime1-Mini-ATD (open weights, 320 ms turn detection)",
    "groups": [
     "self_hosted",
-    "offline"
+    "offline_frame",
+    "offline_unit"
    ],
-   "fish_row": "Fish Audio ATD (320 ms) cascadeᴼ",
+   "fish_row": "Fish Audio Realtime1-Mini-ATDᴼ",
    "tables": [
     {
      "bench": "fdb_v1_0",
@@ -24,7 +26,7 @@
       "Pause TOR ↓ Synthetic",
       "Pause TOR ↓ Real (CANDOR)",
       "Backchannel TOR ↓",
-      "Backchannel Freq ↑",
+      "Backchannel Freq (neutral)",
       "Backchannel JSD ↓",
       "Turn-taking TOR ↑",
       "Turn-taking Lat. (s) ↓",
@@ -35,7 +37,7 @@
      "rows": [
       {
        "group": "self_hosted",
-       "model": "Fish Audio ATD (320 ms) cascadeᴼ",
+       "model": "Fish Audio Realtime1-Mini-ATDᴼ",
        "bold": true,
        "cells": [
         "0.036",
@@ -68,7 +70,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "PersonaPlex 7Bᴼ",
        "bold": false,
        "cells": [
@@ -85,7 +87,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "PersonaPlex-RLᴼ",
        "bold": false,
        "cells": [
@@ -102,7 +104,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "Moshika-RLᴼ",
        "bold": false,
        "cells": [
@@ -119,7 +121,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "AmphionLive-1.0-9Bᴼ",
        "bold": false,
        "cells": [
@@ -136,7 +138,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "VoiceChat 11Bᴼ",
        "bold": false,
        "cells": [
@@ -153,7 +155,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "DuplexCascadeᴼ",
        "bold": false,
        "cells": [
@@ -170,7 +172,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "MiniCPM-o 4.5ᴼ",
        "bold": false,
        "cells": [
@@ -187,7 +189,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "Realtime-Venus-Audioᴼ",
        "bold": false,
        "cells": [
@@ -204,7 +206,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "Sage-Interactionᴼ",
        "bold": false,
        "cells": [
@@ -240,7 +242,7 @@
      "rows": [
       {
        "group": "self_hosted",
-       "model": "Fish Audio ATD (320 ms) cascadeᴼ",
+       "model": "Fish Audio Realtime1-Mini-ATDᴼ",
        "bold": true,
        "cells": [
         "0.81",
@@ -271,7 +273,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "PersonaPlex 7Bᴼ",
        "bold": false,
        "cells": [
@@ -287,7 +289,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "PersonaPlex-RLᴼ",
        "bold": false,
        "cells": [
@@ -303,7 +305,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "Moshika-RLᴼ",
        "bold": false,
        "cells": [
@@ -319,7 +321,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "AmphionLive-1.0-9Bᴼ",
        "bold": false,
        "cells": [
@@ -335,7 +337,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "VoiceChat 11Bᴼ",
        "bold": false,
        "cells": [
@@ -351,7 +353,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "DuplexCascadeᴼ",
        "bold": false,
        "cells": [
@@ -367,7 +369,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "MiniCPM-o 4.5ᴼ",
        "bold": false,
        "cells": [
@@ -383,7 +385,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "Realtime-Venus-Audioᴼ",
        "bold": false,
        "cells": [
@@ -399,7 +401,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "Sage-Interactionᴼ",
        "bold": false,
        "cells": [
@@ -430,7 +432,7 @@
      "rows": [
       {
        "group": "self_hosted",
-       "model": "Fish Audio ATD (320 ms) cascadeᴼ",
+       "model": "Fish Audio Realtime1-Mini-ATDᴼ",
        "bold": true,
        "cells": [
         "78.6",
@@ -456,20 +458,20 @@
     }
    ],
    "notes": [
-    "**Fish Audio ATD (320 ms) cascade.** The open ATD, deciding every 320 ms, inside a cascade with Realtime1-Mini-Thinker and Fish Audio Drama 3 TTS, with semantic pause verification, served on H200 GPUs (ATD report, Section 5 and Appendix B). Quoted from the report; this package does not include the cascade server. FDB: task-neutral spoken-assistant prompt; Cekura: the benchmark's scenario prompts.",
+    "**Fish Audio Realtime1-Mini-ATD.** The open ATD, deciding every 320 ms, inside a cascade with Realtime1-Mini-Thinker and Fish Audio Drama 3 TTS, with semantic pause verification, served on H200 GPUs (ATD report, Section 5 and Appendix B). Quoted from the report; this package does not include the cascade server. FDB: task-neutral spoken-assistant prompt; Cekura: the benchmark's scenario prompts.",
     "**How each group is run.** Self-hosted servers: our client streams the benchmark audio in 20 ms chunks on a wall clock to a server on the same machine and records the reply on the same timeline (reply audio placed at its arrival time; unplayed audio dropped when the model is interrupted). Offline open models: the official FDB protocol for open models; the whole input file is fed through the model step by step without a wall clock, so latency counts model decisions only (no serving or compute time). Latencies are not comparable across groups. The offline models were not run on Cekura, which needs a live server.",
     "**Settings and input granularity.** Sophon v2 29B: the model package's gateway with its default turn detection (energy VAD plus the model's own decision), no system prompt on FDB. PersonaPlex 7B, PersonaPlex-RL, Moshika-RL, AmphionLive-1.0-9B and VoiceChat 11B run on 80 ms frames; DuplexCascade decides every 0.6 s on 80 ms streaming ASR; MiniCPM-o 4.5, Realtime-Venus-Audio and Sage-Interaction take 1-second units and decide to listen or speak once per unit.",
-    "**Scoring.** FDB v1.0: official timing, TOR, backchannel frequency and JSD pipeline; the optional GPT-4-turbo relevance score is omitted (that model is retired). FDB v1.5: official behaviour judge gpt-4o-2024-08-06; Resp. = respond, Res. = resume. Cekura: the benchmark's released TurnBench scorer, unchanged; overall = mean of pause handling and turn taking; latency = median reply onset after the true turn end. One run per model.",
+    "**Scoring.** FDB v1.0: official timing, TOR, backchannel frequency and JSD pipeline; the optional GPT-4-turbo relevance score is omitted (that model is retired). Backchannel frequency (short model utterances per second while the user speaks) is a neutral measure, with no better direction: the FDB paper notes that a higher frequency is not necessarily better, and JSD compares the timing with human backchannels. FDB v1.5: official behaviour judge gpt-4o-2024-08-06; Resp. = respond, Res. = resume. Cekura: the benchmark's released TurnBench scorer, unchanged; overall = mean of pause handling and turn taking; latency = median reply onset after the true turn end. One run per model.",
     "**Known differences.** PersonaPlex resamples 16 kHz input with a zero-phase resampler (the official script's resampler adds 32 ms delay). DuplexCascade runs its LLM in bf16 (official demo: fp32). Output placement differs by model: frame t at t×80 ms for PersonaPlex and Moshika, (t+1)×80 ms for AmphionLive and VoiceChat, and the k-th 1-second unit at k+1 s for MiniCPM-o, Venus and Sage. The CANDOR subsets (real pauses, turn-taking) need access approval from BetterUp on Hugging Face."
    ]
   },
   {
    "part": "B",
-   "heading": "Part B. Fish Audio Realtime API (hosted, 160 ms turn detection)",
+   "heading": "Part B. Fish Audio Realtime1-Mini (API; hosted, 160 ms turn detection)",
    "groups": [
     "api"
    ],
-   "fish_row": "Fish Audio Realtime APIᴼ",
+   "fish_row": "Fish Audio Realtime1-Miniᶜ (API)",
    "tables": [
     {
      "bench": "fdb_v1_0",
@@ -479,7 +481,7 @@
       "Pause TOR ↓ Synthetic",
       "Pause TOR ↓ Real (CANDOR)",
       "Backchannel TOR ↓",
-      "Backchannel Freq ↑",
+      "Backchannel Freq (neutral)",
       "Backchannel JSD ↓",
       "Turn-taking TOR ↑",
       "Turn-taking Lat. (s) ↓",
@@ -490,7 +492,7 @@
      "rows": [
       {
        "group": "api",
-       "model": "Fish Audio Realtime APIᴼ",
+       "model": "Fish Audio Realtime1-Miniᶜ (API)",
        "bold": true,
        "cells": [
         "0.058",
@@ -576,7 +578,7 @@
      "rows": [
       {
        "group": "api",
-       "model": "Fish Audio Realtime APIᴼ",
+       "model": "Fish Audio Realtime1-Miniᶜ (API)",
        "bold": true,
        "cells": [
         "0.85",
@@ -678,7 +680,7 @@
       },
       {
        "group": "api",
-       "model": "Fish Audio Realtime APIᴼ",
+       "model": "Fish Audio Realtime1-Miniᶜ (API)",
        "bold": true,
        "cells": [
         "22.6",
@@ -704,10 +706,10 @@
     }
    ],
    "notes": [
-    "**Fish Audio Realtime API.** api.fish.audio, model realtime-1-mini, default settings (server turn detection, default instructions and voice). The hosted system runs Realtime1-Mini with the full-duplex Fish Audio Live 3 voice layer; its turn detector ticks every 160 ms (measured from its event timestamps) and is not the open 320 ms ATD of Part A.",
+    "**Fish Audio Realtime1-Mini (API).** api.fish.audio, model realtime-1-mini, default settings (server turn detection, default instructions and voice). The hosted system runs Realtime1-Mini; its turn detector ticks every 160 ms (measured from its event timestamps) and is not the open 320 ms ATD of Part A.",
     "**How the APIs are run.** Our client streams the benchmark audio over each vendor's public WebSocket API in 20 ms chunks on a wall clock and records the reply on the same timeline (reply audio placed at its arrival time; unplayed audio dropped when the model is interrupted). Latencies include wide-area network round trips from our client in the US.",
     "**Settings.** Every API keeps its default turn detection, voice and instructions on FDB; on Cekura every model gets the benchmark's scenario prompts. Higgs Realtime 1.5 with reasoning off (API default). MOSS-Live-1.1 pinned to moss-live-1.1-2026-12-03, without delegation.",
-    "**Scoring.** FDB v1.0: official timing, TOR, backchannel frequency and JSD pipeline; the optional GPT-4-turbo relevance score is omitted (that model is retired). FDB v1.5: official behaviour judge gpt-4o-2024-08-06; Resp. = respond, Res. = resume. Cekura: the benchmark's released TurnBench scorer, unchanged; overall = mean of pause handling and turn taking; latency = median reply onset after the true turn end. One run per model.",
+    "**Scoring.** FDB v1.0: official timing, TOR, backchannel frequency and JSD pipeline; the optional GPT-4-turbo relevance score is omitted (that model is retired). Backchannel frequency (short model utterances per second while the user speaks) is a neutral measure, with no better direction: the FDB paper notes that a higher frequency is not necessarily better, and JSD compares the timing with human backchannels. FDB v1.5: official behaviour judge gpt-4o-2024-08-06; Resp. = respond, Res. = resume. Cekura: the benchmark's released TurnBench scorer, unchanged; overall = mean of pause handling and turn taking; latency = median reply onset after the true turn end. One run per model.",
     "**Failed API calls.** MOSS-Live-1.1, FDB v1.5 talking to other: 1 failed API call left out (99 of 100 judged)."
    ]
   }

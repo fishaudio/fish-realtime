@@ -14,7 +14,7 @@ The two patch files are diffs. Besides our changes, they contain a few context l
 
 - **The FDB patch** reads the two judge model names from environment variables, keeping the official names as
   defaults. It also stops the behaviour judge after 10 failed attempts instead of retrying forever.
-- **The Cekura patch** adds two provider adapters, `fish-online` (the hosted Fish Audio Realtime API) and
+- **The Cekura patch** adds two provider adapters, `fish-online` (Fish Audio Realtime1-Mini through the hosted API) and
   `fish-local` (a server on the open weights), and registers them. `fish-online` subclasses the harness's OpenAI
   Realtime adapter and `fish-local` subclasses `fish-online`; they change only the URL and the default model.
 

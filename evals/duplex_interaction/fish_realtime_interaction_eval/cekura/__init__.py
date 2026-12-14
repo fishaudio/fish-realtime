@@ -2,7 +2,7 @@
 
 The harness is the benchmark's own (github.com/cekura-ai/cekura-bench, MIT, pinned to commit c29b7d3), cloned at run
 time and patched with ``cekura-bench-c29b7d3.patch``, which only adds two provider adapters and registers them:
-fish-online (the hosted Fish Audio Realtime API) and fish-local (a server you run on the open weights, at
+fish-online (Fish Audio Realtime1-Mini through the hosted API) and fish-local (a server you run on the open weights, at
 FISH_OPEN_URL). Both are the harness's own OpenAI Realtime adapter with another URL. Streaming, the playback-time model, the default prompt and the scoring (Sesame's TurnBench
 scorer, pinned by the harness) are the harness's code, unchanged.
 

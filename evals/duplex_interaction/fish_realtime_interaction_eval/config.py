@@ -1,7 +1,7 @@
 """Model configs: one YAML file per form of Fish Audio under ``configs/``.
 
-    name: Fish Audio Realtime API    # the row's name in the tables ("(this package)" is appended)
-    part: A | B                      # A: the open weights (printed after the published ATD cascade row);
+    name: Fish Audio Realtime1-Mini (API)   # a label; the table row is named after the Fish row of its part
+    part: A | B                      # A: the open weights (printed after the published Realtime1-Mini-ATD row);
                                      # B: the hosted Realtime API (printed after the published API row)
     benches: [fdb_v1_0, fdb_v1_5, cekura]
     session_cap: 10                  # optional: at most this many sessions at once, over every FDB and Cekura
