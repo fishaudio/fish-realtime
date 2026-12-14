@@ -69,17 +69,8 @@ likes.
 
 ## Speed
 
-From the last sample of a chunk to the answer, calls streaming in real time, on one B200:
-
-| calls at once | median | 99th percentile |
-| ---: | ---: | ---: |
-| 1 | 30 ms | 42 ms |
-| 4 | 32 ms | 55 ms |
-| 12 | 50 ms | 85 ms |
-
-It can share a GPU with the speech model: while s2-pro spoke both sides of 12 simulated calls on the same B200, the median was
-73 ms and the slowest of 200 chunks took 143 ms. Keep it away from a busy language model: next to one, the 99th percentile for 12
-calls rose to 290 ms, and a few chunks took longer than the 320 ms they last.
+One B200 keeps up with 12 calls in real time, also when the speech model shares it. Keep the turn detector away from a busy
+language model: next to one, some chunks take longer than the 320 ms they last.
 
 ## How it works
 

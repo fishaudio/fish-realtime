@@ -33,8 +33,7 @@ agent's own voice and never enters the conversation's history; `--no-fillers` tu
 Two GPUs: one for the agent model (66 GB of weights, so 96 GB or more), one that the turn detector (10 GB and 0.7 GB per call)
 and the speech model (8 GB of weights) share. The speech server fills most of the free memory with its cache unless it is told
 otherwise (`mem_fraction_static`), and then the turn detector fails. We ran this layout on B200 GPUs with 12 calls at once, about
-as many as the speech model's GPU can take. All three models fit on one GPU, but there they do not keep up with 12 calls: the first
-audio of a sentence came after 2 to 4 s instead of 0.5 s.
+as many as the speech model's GPU can take. All three models fit on one GPU, but there they do not keep up with that many calls.
 
 ```bash
 pip install -r requirements.txt
@@ -83,8 +82,8 @@ Only the model is taken from vLLM-Omni; the full-duplex part is this server. Goo
 
 - `fish_omni_thinker.yaml`, the configuration for the model on its own, comes with vLLM-Omni. Every turn of the caller is an
   audio clip of its own, so a server of another kind has to allow many clips in one request (`--limit-mm-per-prompt` in vLLM).
-- Prefix caching and the speculative decoding (the model's own multi-token prediction) only make it faster: with 12 requests at
-  once the first word came after 0.40 s instead of 0.99 s on a B200, and the answers were as good as without them.
+- Prefix caching and speculative decoding (the model's own multi-token prediction) only make it faster, above all with many calls
+  at once.
 - No `--reasoning-parser` or `--tool-call-parser` is needed: `fish_duplex` reads the thinking and the tool calls from the model's
   text.
 - The first start compiles GPU kernels, which needs a CUDA toolkit (`CUDA_HOME`) and ten minutes or more, hence the timeouts;
@@ -102,8 +101,8 @@ it. Only clone voices you have the right to use.
 
 Without a GPU for speech, use the Fish Audio API: `--tts fish --voice <voice id>`, with the key in `FISH_API_KEY`.
 
-The two `stream_*` settings above make s2-pro send its first audio after 12 codec frames instead of 40, which starts a sentence
-after about 0.33 s instead of 0.60 s (one stream on a B200).
+The two `stream_*` settings above make s2-pro send its first audio after 12 codec frames instead of 40, so a sentence starts
+sooner.
 
 ## The session clock
 

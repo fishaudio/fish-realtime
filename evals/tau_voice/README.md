@@ -75,9 +75,8 @@ in `config.env` is the number of calls at once: the agent, the turn detector and
 them. At 12 calls at once, one trial of 2.0 takes about an hour and a half, 1.0 about two and a half.
 
 **Look at the answer time that is printed below the scores.** A simulated caller who gets no answer for 5 seconds speaks again,
-straight into the late answer. So an overloaded server loses many calls without a single error message. With the open models on
-two B200 GPUs and 12 calls at once the agent answered after 1.4 s (median); with everything on one GPU it took 5 s, and the
-scores meant nothing.
+straight into the late answer. So an overloaded server loses many calls without a single error message, and its scores mean
+nothing; `score.py` warns when too many answers are late. Lower `CONCURRENCY` then, or give the models more GPUs.
 
 ## Reading the scores
 
@@ -88,4 +87,4 @@ scores meant nothing.
   Compare agents on the same tasks, with several trials.
 - **Not comparable with leaderboards.** The callers speak with other voices than in the official runs. Compare runs that were
   made with this setup with each other.
-- About two calls in a hundred end because the simulated caller hangs up in its first sentence. That is part of the benchmark.
+- Now and then a call ends because the simulated caller hangs up in its first sentence. That is part of the benchmark.
