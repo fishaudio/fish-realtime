@@ -61,7 +61,7 @@ names its server or API. Server addresses and keys come from environment variabl
 
 ```bash
 for c in configs/offline/*.yaml configs/duplex/*.yaml; do
-  [ "$(basename "$c")" = fish_thinker.yaml ] && continue   # not a table row, see below
+  [ "$(basename "$c")" = fish_thinker.yaml ] && continue   # the open Thinker: see "Evaluating the open Thinker"
   fish-rt-eval run --config "$c" --bench all --runs 1 --out results
 done
 fish-rt-eval score  --out results
@@ -96,16 +96,47 @@ NV-Embed-v2 and Qwen2.5-7B-Instruct, transformers 4.42.4. Set `MMAU_PRO_SCORE_PY
 `MMAU_PRO_HF_HOME`, `MMAU_PRO_NLTK_DATA` and `MMAU_PRO_SCORE_GPUS` (see `fish_realtime_eval/scoring/mmau_pro.py`).
 Without them, `score` writes `predictions.parquet` and prints the scoring commands.
 
-## The Fish offline Thinker
+## Evaluating the open Thinker
 
-[configs/offline/fish_thinker.yaml](configs/offline/fish_thinker.yaml) follows the technical report's Table 6:
+[Realtime1-Mini-Thinker](https://huggingface.co/fishaudio/realtime1-mini-thinker) is the open speech-in, text-out
+model behind Realtime1-Mini. [configs/offline/fish_thinker.yaml](configs/offline/fish_thinker.yaml) evaluates it
+offline under the technical report's protocol (Table 6):
 
-- thinking on, 32,768 tokens, temperature 1.0, top-p 0.9, top-k 30;
-- MMAU and MMAR graded by the LLM judge;
-- `--runs 3` (6 for AudioMC).
+- thinking on, 32,768 tokens shared by thinking and reply, temperature 1.0, top-p 0.9, top-k 30;
+- MMAU and MMAR graded by the LLM judge, MMSU by the final option;
+- `--runs 3` (6 for AudioMC), reported as means with 95% bootstrap intervals.
 
-We did not run it through this package. The report used our internal SGLang engine and re-judged AudioMC with
-GPT-5 Mini, so expect small differences on vLLM-Omni or SGLang-Omni.
+1. **Serve the weights.** Use an OpenAI-compatible server that supports the `fish_omni` architecture and audio
+   input; the repository README lists vLLM-Omni and SGLang-Omni. The client sends each clip as an `audio_url`
+   data URL with the prompt in one user turn, and turns thinking on with
+   `chat_template_kwargs: {"enable_thinking": true}`. The chat template renders the opening `<think>`, so a reply cut
+   off at the token limit before `</think>` has no answer and counts as wrong.
+2. **Point the config at the server.**
+
+   ```bash
+   export FISH_THINKER_URL=http://127.0.0.1:8000                    # the server's base URL
+   export FISH_THINKER_MODEL=fishaudio/realtime1-mini-thinker       # only if the served name differs
+   export JUDGE_API_KEY=...                                         # OpenRouter, for the LLM judges
+   ```
+
+3. **Run, score and report.**
+
+   ```bash
+   C=configs/offline/fish_thinker.yaml
+   fish-rt-eval run --config $C --bench mmau --bench mmsu --bench mmar --bench big_bench_audio --runs 3 --out results
+   fish-rt-eval run --config $C --bench audiomc --runs 6 --out results        # optional
+   fish-rt-eval run --config $C --bench mmau_pro --runs 1 --out results       # optional, 5,305 items
+   fish-rt-eval score  --out results --setting fish_thinker
+   fish-rt-eval report --out results --markdown tables.md --json tables.json
+   ```
+
+   Table 1 then gets a **Realtime1-Mini-Thinker (this package)** row with the measured means and intervals, next to
+   the technical report's row, and `tables.json` holds every number under `tables.fish_thinker`. Use `--limit 20` on `run`
+   for a quick check of the server first; never publish numbers from `--limit` runs.
+
+The technical report used our internal SGLang-based engine and re-judged AudioMC with GPT-5 Mini
+(`JUDGE_MODEL=openai/gpt-5-mini`). Here every model's AudioMC is judged by DeepSeek V4.1 Flash, so expect small
+differences.
 
 ## What will not reproduce bit for bit
 

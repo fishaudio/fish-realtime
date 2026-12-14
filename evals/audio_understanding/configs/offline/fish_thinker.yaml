@@ -1,23 +1,27 @@
-# Fish Audio Realtime1-Mini Thinker, offline speech-in, text-out: the technical report's protocol (Table 6).
-# NOT re-run by us with this package: Table 1's Fish row quotes the technical report, which used our internal
-# SGLang-based engine. Served with vLLM-Omni or SGLang-Omni, numbers can differ slightly.
-# Report protocol: thinking on, 32,768 tokens shared by thinking and reply, temperature 1.0, top-p 0.9, top-k 30;
-# 3 runs for MMAU, MMSU, MMAR and 6 for Audio MultiChallenge (--runs); MMAU and MMAR graded by the LLM judge
-# (choice_headline: judge). The report's Audio MultiChallenge numbers were re-judged with GPT-5 Mini
-# (JUDGE_MODEL=openai/gpt-5-mini); the tables here use DeepSeek V4.1 Flash for every model.
-name: Fish Audio Realtime1-Mini (Thinker)
+# Fish Audio Realtime1-Mini-Thinker, the open speech-in, text-out model (huggingface.co/fishaudio/realtime1-mini-thinker),
+# offline: the whole clip goes in and text comes out, with no turn detection.
+# Protocol of the technical report (Table 6) and the model card:
+#   thinking on (the chat template renders the opening <think>), 32,768 tokens shared by thinking and reply,
+#   temperature 1.0, top-p 0.9, top-k 30;
+#   --runs 3 for MMAU, MMSU and MMAR, 6 for Audio MultiChallenge;
+#   MMAU and MMAR graded by the LLM judge (choice_headline: judge).
+# Serve the weights with an OpenAI-compatible server that supports the fish_omni architecture and audio input, then
+# set FISH_THINKER_URL (default http://127.0.0.1:8000) and FISH_THINKER_MODEL if the served model name differs.
+# `report` shows this setting as its own Table 1 row, next to the technical report's row (measured_fish_row).
+name: Fish Audio Realtime1-Mini-Thinker
 setting: fish_thinker
 table: offline
 size_group: similar
 weights: open
 in_tables: false
+measured_fish_row: true
 choice_headline: judge
 mmau_pro:
   multi_audio: parts
 client:
   type: openai_chat
-  api_url: ${FISH_THINKER_URL}
-  model: ${FISH_THINKER_MODEL:-realtime1-mini}
+  api_url: ${FISH_THINKER_URL:-http://127.0.0.1:8000}
+  model: ${FISH_THINKER_MODEL:-fishaudio/realtime1-mini-thinker}
   max_concurrent: 64
   max_retries: 10
   timeout_s: 7200
