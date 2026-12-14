@@ -1,13 +1,13 @@
-"""Run one model on Cekura turn-taking-bench Track 1 (end of turn, 24 calls, clean condition).
+"""Run one Fish Audio config on Cekura turn-taking-bench Track 1 (end of turn, 24 calls, clean condition).
 
 The command is the benchmark's own, with its defaults (wall-clock streaming by the provider adapter, the harness's
 default phone-agent prompt, onset readout, the provider's own turn detection):
 
     turn-taking-bench run --dataset <data> --model s2s:<provider> --config model=<model> --ids <24 ids> --out <out>
 
-The harness opens one provider session at a time (it runs live providers with one worker). Fish Audio sessions count
-against the same machine-wide cap of 10 as the FDB runs: the harness starts once it holds as many of their session
-slots (fdb/realtime.py) as it opens sessions, and gives them back when it exits.
+The harness opens one provider session at a time (it runs live providers with one worker). With ``session_cap`` in
+the config (the hosted API), its sessions count against the same machine-wide cap as the FDB runs: the harness starts
+once it holds as many of the session slots (fdb/realtime.py) as it opens sessions, and gives them back when it exits.
 
 Output: ``<setting>/cekura/t1/`` (run.json, report.json, report.md, predictions, events, per-call audio artifacts) and
 the harness log ``<setting>/cekura/t1.log``. A finished run (report.json for the same call ids, no failed call) is
@@ -15,10 +15,10 @@ skipped; an unfinished one is moved aside and redone.
 
 Config (``cekura:`` section of a model config; strings may use ``${ENV}``)::
 
-    provider: openai-realtime | higgs-realtime | fish-online | moss-live | sophon-local
+    provider: fish-online | fish-local
     model: ...                      # passed as --config model=...
-    api_key: ${...}                 # handed to the harness in the variable its provider registry reads
-    url: ...                        # sophon-local only (the harness reads SOPHON_URL)
+    api_key: ${...}                 # fish-online: handed to the harness in the variable its provider registry reads
+    url: ${FISH_OPEN_URL}           # fish-local only: your server (the harness reads FISH_OPEN_URL)
 """
 
 from __future__ import annotations
@@ -38,8 +38,7 @@ from fish_realtime_interaction_eval.config import expand
 log = logging.getLogger(__name__)
 
 # The environment variable each provider's registry entry reads its key from.
-KEY_ENV = {"openai-realtime": "OPENAI_API_KEY", "higgs-realtime": "BOSON_API_KEY", "fish-online": "FISH_API_KEY",
-           "moss-live": "MOSS_API_KEY", "sophon-local": "SOPHON_DUMMY_KEY"}
+KEY_ENV = {"fish-online": "FISH_API_KEY", "fish-local": "FISH_LOCAL_DUMMY_KEY"}
 _OPTIONS = {"provider", "model", "api_key", "url"}
 HARNESS_SESSIONS = 1  # provider sessions the harness keeps open at once
 
@@ -79,21 +78,20 @@ def _finished(out: Path, ids: List[str]) -> bool:
 
 
 @contextmanager
-def _session_slots(provider: str):
-    """For Fish Audio: hold HARNESS_SESSIONS of the machine-wide Fish session slots (the FDB runs' lock files)."""
-    if provider != "fish-online":
+def _session_slots(cap: Optional[int]):
+    """With a session cap: hold HARNESS_SESSIONS of the machine-wide session slots (the FDB runs' lock files)."""
+    if not cap:
         yield
         return
     from fish_realtime_interaction_eval.fdb import realtime
 
-    slots = realtime.SessionSlots(realtime.FISH_MAX_SESSIONS, realtime.FISH_SLOT_DIR)
+    slots = realtime.SessionSlots(cap, realtime.FISH_SLOT_DIR)
     held = []
     try:
         for _ in range(HARNESS_SESSIONS):
             fd = slots.try_acquire()
             if fd is None:
-                log.warning("waiting for a free Fish session slot (%d in use, %s)", realtime.FISH_MAX_SESSIONS,
-                            realtime.FISH_SLOT_DIR)
+                log.warning("waiting for a free session slot (%d in use, %s)", cap, realtime.FISH_SLOT_DIR)
                 fd = slots.acquire_blocking()
             held.append(fd)
         yield
@@ -119,9 +117,11 @@ def run_cekura(config: Dict[str, Any], setting_dir: Path, data_root: Path, limit
     tb = ensure_harness(data_root=data_root)
     env = dict(os.environ)
     key = str(sec.get("api_key") or "").split(",")[0].strip()
-    if provider == "sophon-local":
-        env["SOPHON_URL"] = str(sec.get("url") or "ws://127.0.0.1:18100/v1/realtime")
-        key = key or "local"  # the gateway has no authentication; the harness wants a non-empty key
+    if provider == "fish-local":
+        if not sec.get("url"):
+            raise SystemExit("cekura.url is required for fish-local (your server, e.g. ${FISH_OPEN_URL})")
+        env["FISH_OPEN_URL"] = str(sec["url"])
+        key = key or "local"  # a server without authentication; the harness wants a non-empty key
     if not key:
         raise SystemExit(f"cekura.api_key is empty for {provider}")
     env[KEY_ENV[provider]] = key
@@ -130,7 +130,7 @@ def run_cekura(config: Dict[str, Any], setting_dir: Path, data_root: Path, limit
            "--model", f"s2s:{provider}", "--config", f"model={model}", "--ids", ",".join(ids),
            "--out", os.path.abspath(out)]
     log.info("cekura t1: %s (%d calls, one at a time) -> %s", provider, len(ids), out)
-    with _session_slots(provider), open(out_root / "t1.log", "w") as logf:
+    with _session_slots(config.get("session_cap")), open(out_root / "t1.log", "w") as logf:
         rc = subprocess.run(cmd, cwd=tb, env=env, stdout=logf, stderr=subprocess.STDOUT).returncode
     if rc != 0 or not (out / "report.json").is_file():
         raise SystemExit(f"cekura t1 failed (exit {rc}); see {out_root / 't1.log'}; rerun to redo it")

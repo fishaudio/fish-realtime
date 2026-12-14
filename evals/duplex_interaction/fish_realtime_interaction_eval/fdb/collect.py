@@ -106,11 +106,10 @@ def samples(d: Path) -> List[Path]:
 
 
 def failed_infer(p: Path) -> bool:
-    """True when a real-time API pass of this sample (input or clean input) logged a failed response."""
+    """True when a real-time pass of this sample (input or clean input) logged a failed response."""
     for f in ("infer_meta.json", "clean_infer_meta.json"):
         m = load(p / f)
-        # OpenAI-compatible APIs log "response.done", MOSS logs "response.ended"
-        if m and any(e.get("ev") in ("response.done", "response.ended") and e.get("status") == "failed"
+        if m and any(e.get("ev") == "response.done" and e.get("status") == "failed"
                      for e in m.get("events", [])):
             return True
     return False

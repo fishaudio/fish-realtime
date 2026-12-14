@@ -64,7 +64,7 @@ def test_failed_api_samples_are_left_out_of_v15(tmp_path):
     (d / "4").mkdir()
     (d / "4" / "input.wav").write_text("")
     (d / "4" / "clean_infer_meta.json").write_text(
-        json.dumps({"events": [{"ev": "response.ended", "status": "failed"}]}))  # MOSS event name
+        json.dumps({"events": [{"ev": "response.done", "status": "failed"}]}))  # only the clean input's session failed
     r = C.v15_subset(d)
     assert (r["n"], r["failed_infer"], r["judged"]) == (4, 2, 2)
     assert r["missing_output"] == 1
@@ -300,7 +300,7 @@ def test_cli_score_bench_is_checked_and_passed_on(tmp_path, monkeypatch):
 
     (tmp_path / "s").mkdir()
     (tmp_path / "s" / "config.yaml").write_text(json.dumps(
-        {"name": "M", "part": "B", "group": "api", "weights": "commercial", "benches": ["fdb_v1_0", "fdb_v1_5"]}))
+        {"name": "M", "part": "B", "benches": ["fdb_v1_0", "fdb_v1_5"]}))
     got = []
     monkeypatch.setattr(S, "score_fdb", lambda config, root, cache_only, versions: got.append(versions))
     cli.main(["score", "--out", str(tmp_path), "--bench", "fdb_v1_5", "--cache-only"])

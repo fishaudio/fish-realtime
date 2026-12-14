@@ -1,8 +1,10 @@
 """fish-rt-interact: run, score and report the full-duplex interaction benchmarks.
 
-    fish-rt-interact run    --config configs/gpt_realtime_21.yaml --bench all --out results
-    fish-rt-interact score  --out results [--setting gpt_realtime_21] [--cache-only]
-    fish-rt-interact report --out results [--markdown tables.md] [--json tables.json]
+    fish-rt-interact run    --config configs/fish_realtime_api.yaml --bench all --out results
+    fish-rt-interact score  --out results [--setting fish_realtime_api] [--cache-only]
+    fish-rt-interact report [--out results] [--markdown tables.md] [--json tables.json]
+
+``report`` prints the published tables; with ``--out``, every scored run there adds a row "(this package)".
 """
 
 from __future__ import annotations
@@ -16,7 +18,13 @@ from pathlib import Path
 
 import yaml
 
-from fish_realtime_interaction_eval.config import BENCHES, check_resolved, load_model_config, resolved_sections
+from fish_realtime_interaction_eval.config import (
+    BENCHES,
+    MissingEnv,
+    check_resolved,
+    load_model_config,
+    resolved_sections,
+)
 
 
 def _benches(values, config=None) -> list:
@@ -29,12 +37,7 @@ def _benches(values, config=None) -> list:
 def _resolved(config, benches) -> dict:
     """The sections this run uses, as it will use them (see config.py)."""
     sections = ["fdb"] if any(b.startswith("fdb_") for b in benches) else []
-    out = resolved_sections(config, sections + (["cekura"] if "cekura" in benches else []))
-    if out.get("fdb", {}).get("runner") == "offline":
-        from fish_realtime_interaction_eval.fdb.offline import absolute_spec
-
-        out["fdb"] = absolute_spec(out["fdb"])
-    return out
+    return resolved_sections(config, sections + (["cekura"] if "cekura" in benches else []))
 
 
 def _run(args) -> None:
@@ -59,12 +62,10 @@ def _run(args) -> None:
     check_resolved(setting_dir, resolved)
     fdb = [b for b in benches if b.startswith("fdb_")]
     if fdb:
+        from fish_realtime_interaction_eval.fdb.realtime import run_fdb_realtime
+
         versions = [b.replace("fdb_", "") for b in fdb]  # v1_0, v1_5
-        if config["fdb"]["runner"] == "realtime":
-            from fish_realtime_interaction_eval.fdb.realtime import run_fdb_realtime as run_fdb
-        else:
-            from fish_realtime_interaction_eval.fdb.offline import run_fdb_offline as run_fdb
-        run_fdb(config, setting_dir, {v: roots["fdb_" + v] for v in versions}, args.subset, args.limit)
+        run_fdb_realtime(config, setting_dir, {v: roots["fdb_" + v] for v in versions}, args.subset, args.limit)
     if "cekura" in benches:
         from fish_realtime_interaction_eval.cekura.run import run_cekura
 
@@ -96,7 +97,7 @@ def _score(args) -> None:
 def _report(args) -> None:
     from fish_realtime_interaction_eval.report import collect, tables
 
-    built = tables(collect(Path(args.out)))
+    built = tables(collect(Path(args.out) if args.out else None))
     if args.markdown:
         Path(args.markdown).write_text(built["markdown"] + "\n")
     if args.json:
@@ -110,8 +111,8 @@ def main(argv=None) -> None:
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("run", help="run one model on the benchmarks (resumable)")
-    p.add_argument("--config", required=True, help="model YAML (configs/...)")
+    p = sub.add_parser("run", help="run Fish Audio (one config) on the benchmarks (resumable)")
+    p.add_argument("--config", required=True, help="configs/fish_realtime_api.yaml or configs/fish_realtime1_mini_open.yaml")
     p.add_argument("--bench", action="append", choices=(*BENCHES, "all"),
                    help=f"one of {', '.join(BENCHES)} or all (repeatable; default all)")
     p.add_argument("--subset", action="append", help="FDB subset name(s) only, e.g. candor_turn_taking")
@@ -130,8 +131,8 @@ def main(argv=None) -> None:
                    help="reuse transcripts and judge verdicts already on disk; fail instead of calling a judge")
     p.set_defaults(func=_score)
 
-    p = sub.add_parser("report", help="the interaction tables (Part A: ATD; Part B: real-time APIs)")
-    p.add_argument("--out", required=True)
+    p = sub.add_parser("report", help="the published interaction tables, plus a row for every scored run under --out")
+    p.add_argument("--out", help="results directory of `run` / `score` (default: the published tables only)")
     p.add_argument("--markdown")
     p.add_argument("--json")
     p.set_defaults(func=_report)
@@ -141,7 +142,10 @@ def main(argv=None) -> None:
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     for noisy in ("httpx", "httpcore", "huggingface_hub"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
-    args.func(args)
+    try:
+        args.func(args)
+    except MissingEnv as exc:
+        sys.exit(exc.args[0])
 
 
 if __name__ == "__main__":

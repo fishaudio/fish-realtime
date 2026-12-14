@@ -1,12 +1,11 @@
-# Fish Audio Realtime API. Fish Audio's hosted Realtime API (Realtime1-Mini with the full-duplex Fish Audio Live 3 voice layer; its turn detector
-# runs at 160 ms and is not the open 320 ms ATD of Part A). Default settings.
+# Fish Audio Realtime API: the hosted Realtime API (Realtime1-Mini with the full-duplex Fish Audio Live 3 voice layer;
+# its turn detector runs at 160 ms and is not the open 320 ms ATD of Part A). Default settings.
+# The report prints this run's rows after the published "Fish Audio Realtime API" rows of Part B.
 name: Fish Audio Realtime API
 part: B
-group: api
-weights: open
 benches: [fdb_v1_0, fdb_v1_5, cekura]
+session_cap: 10         # the hosted API: at most 10 sessions at once, over every FDB and Cekura process (enforced)
 fdb:
-  runner: realtime
   provider: fish
   url: wss://api.fish.audio/v1/realtime
   model: realtime-1-mini
@@ -14,7 +13,7 @@ fdb:
   in_rate: 24000
   out_rate: 24000
   chunk_ms: 20
-  concurrency: 5        # Fish sessions never exceed 10 in total, over all processes (enforced)
+  concurrency: 5
 cekura:
   provider: fish-online
   model: realtime-1-mini

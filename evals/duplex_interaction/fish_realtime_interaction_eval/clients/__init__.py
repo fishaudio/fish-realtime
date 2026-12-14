@@ -1,12 +1,9 @@
-"""Real-time speech API clients used to run Full-Duplex-Bench through hosted APIs and self-hosted real-time servers.
+"""The real-time client used to run Full-Duplex-Bench through Fish Audio's real-time protocol.
 
-Providers (``fdb.provider`` in a model config):
+Provider (``fdb.provider`` in a model config):
 
-* ``openai``: OpenAI GA Realtime (GPT-Realtime), 24 kHz PCM16 both ways, voice ``alloy``, everything else default.
-* ``higgs``: Higgs Realtime, 16 kHz in / 24 kHz out, server VAD at its defaults, reasoning on or off.
-* ``fish``: Fish Audio's Realtime API (Realtime1-Mini), 24 kHz both ways, all defaults.
-* ``moss``: MOSS-Live's own protocol (binary audio frames), 16 kHz in / 24 kHz out, no delegation.
-* ``sophon``: the Sophon-Realtime v2 gateway of the model package, 16 kHz in / 24 kHz out, no authentication.
+* ``fish``: Fish Audio Realtime1-Mini, either the hosted Realtime API or a server you run on the open weights;
+  24 kHz PCM16 both ways, all server defaults.
 
 ``run_session`` streams one input file and returns the time-aligned reply; ``fdb.realtime`` drives whole subsets.
 """

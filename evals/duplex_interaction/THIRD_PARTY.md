@@ -14,8 +14,9 @@ The two patch files are diffs. Besides our changes, they contain a few context l
 
 - **The FDB patch** reads the two judge model names from environment variables, keeping the official names as
   defaults. It also stops the behaviour judge after 10 failed attempts instead of retrying forever.
-- **The Cekura patch** adds three provider adapters (`fish-online`, `moss-live`, `sophon-local`) and registers them.
-  Two of them subclass the harness's OpenAI Realtime adapter.
+- **The Cekura patch** adds two provider adapters, `fish-online` (the hosted Fish Audio Realtime API) and
+  `fish-local` (a server on the open weights), and registers them. `fish-online` subclasses the harness's OpenAI
+  Realtime adapter and `fish-local` subclasses `fish-online`; they change only the URL and the default model.
 
 Cekura's MIT license requires its copyright and permission notice to accompany substantial portions of its code. We
 reproduce the notice here for the context lines and the subclassed interfaces in the patch:
@@ -39,22 +40,14 @@ reproduce the notice here for the context lines and the subclassed interfaces in
 
 ## Model-side code
 
-The real-time clients (`fish_realtime_interaction_eval/clients/`) and the offline drivers (`drivers/`) are our code.
-The clients speak each vendor's public WebSocket protocol. The drivers call each model's own runtime, which you
-install from upstream; `drivers/README.md` lists the repositories, commits and weights. This repository ships no
-upstream code or weights. The runtimes are:
+The real-time client (`fish_realtime_interaction_eval/clients/`) is our code. It speaks Fish Audio's real-time
+WebSocket protocol, which follows the OpenAI Realtime GA event names. This package ships no model code, server or
+weights. The open weights are published separately on Hugging Face under the Fish Audio Community License v1.1.
 
-- the PersonaPlex and Kyutai `moshi` packages;
-- the AmphionLive model-serving code;
-- NeMo Speech (VoiceChat);
-- the DuplexCascade checkpoint, with Kyutai's STT/TTS models and `moshi-server`'s Python TTS module, imported read-only;
-- the MiniCPM-o 4.5 remote code (also used for Realtime-Venus-Audio);
-- the Sage-Interaction demo code.
+## Published results
 
-Each comes under its own license.
-
-`drivers/duplexcascade_fdb.py` re-implements, without a wall clock, the control loop of the official DuplexCascade
-demo (`server.py` at `sbintuitions/DuplexCascade@4289302`). It follows that loop's timing and token handling.
+`fish_realtime_interaction_eval/published_tables.json` holds our published tables: numbers we measured or quoted, the
+names of the models and APIs we measured, and our notes. It contains no code of those models.
 
 ## Data
 
