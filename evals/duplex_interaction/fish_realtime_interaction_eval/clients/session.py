@@ -25,21 +25,13 @@ from fish_realtime_interaction_eval.clients.base import (
     SessionError,
     SessionSettings,
 )
-from fish_realtime_interaction_eval.clients.moss import MossProvider
-from fish_realtime_interaction_eval.clients.openai_compatible import (
-    FishProvider,
-    HiggsProvider,
-    OpenAIProvider,
-    SophonProvider,
-)
+from fish_realtime_interaction_eval.clients.openai_compatible import FishProvider
 from fish_realtime_interaction_eval.clients.timeline import Timeline
 
-PROVIDERS = {"openai": OpenAIProvider, "higgs": HiggsProvider, "fish": FishProvider, "moss": MossProvider,
-             "sophon": SophonProvider}
+PROVIDERS = {"fish": FishProvider}
 
-# Session settings echoed by the server that are worth keeping in infer_meta.json.
-ECHO_KEYS = ("instructions", "reasoning", "audio", "output_modalities", "voice", "turn_detection", "reply_language",
-             "scenario", "wake_policy", "idle_timeout_s", "persona", "model")
+# Session settings echoed by the server that are worth keeping in infer_meta.json (plus the keys of session_extra).
+ECHO_KEYS = ("instructions", "audio", "output_modalities", "voice", "turn_detection", "model")
 
 
 def load_input(path: Path, rate: int) -> Tuple[bytes, float]:
@@ -168,6 +160,7 @@ async def run_session(settings: SessionSettings, key: Optional[str], in_path: Pa
         "audio_bytes_dropped_after_interrupt": prov.dropped_bytes,
         "interruptions": tl.interruptions, "events": prov.events, "errors": prov.errors,
         "event_counts": prov.counts, **prov.summary(),
-        "session": {k: prov.session_echo.get(k) for k in ECHO_KEYS if k in prov.session_echo},
+        "session": {k: prov.session_echo.get(k) for k in (*ECHO_KEYS, *(s.session_extra or {}))
+                    if k in prov.session_echo},
     }
     return tl.buf, meta

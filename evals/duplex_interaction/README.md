@@ -1,4 +1,4 @@
-# fish-rt-interact: full-duplex interaction evaluation
+# fish-rt-interact: full-duplex interaction evaluation of Fish Audio
 
 > [!IMPORTANT]
 > **Reference implementation.** This is a reference implementation of our interaction evaluation, released for the
@@ -6,12 +6,19 @@
 > turn-detection version (160 ms, not the open 320 ms ATD) and its own speech layer (Fish Audio Live 3), so numbers
 > from the open release and from the hosted API are not directly comparable.
 
-This is the code behind our full-duplex interaction tables. They come in two parts, which are different systems and are
-never compared with each other:
+This package evaluates Fish Audio Realtime1-Mini in its two forms. They are different systems and are never compared
+with each other:
 
-- **Part A, Fish Audio ATD.** The open-weight ATD (320 ms turn detection), next to open full-duplex models.
+- **Part A, open weights.** Realtime1-Mini-ATD (320 ms turn detection) and Realtime1-Mini-Thinker in a cascade with a
+  streaming TTS, on a server you run.
 - **Part B, Fish Audio Realtime API.** Our hosted Realtime API (Realtime1-Mini with the full-duplex Fish Audio Live 3
-  voice layer; its turn detector runs at 160 ms and is not the open ATD), next to other hosted real-time APIs.
+  voice layer; its turn detector runs at 160 ms and is not the open ATD).
+
+`fish-rt-interact report` prints our published interaction tables. Their other rows (open full-duplex models in Part
+A, other hosted real-time APIs in Part B) are published results, stored in
+[published_tables.json](fish_realtime_interaction_eval/published_tables.json). This package does not contain their
+code. When you run Fish Audio with this package, the report adds your result to the tables, right after the
+published Fish Audio row it corresponds to.
 
 Benchmarks:
 
@@ -26,9 +33,9 @@ One command-line tool, `fish-rt-interact`, has three subcommands:
 
 | Command | What it does |
 |---|---|
-| `run` | Runs one model on the benchmarks. It can be resumed, and it prepares the data first. |
+| `run` | Runs one Fish Audio config on the benchmarks. It can be resumed, and it prepares the data first. |
 | `score` | Transcribes the replies, runs the official FDB evaluation and judges, and collects the Cekura scorecard. |
-| `report` | Writes the tables of Part A and Part B. |
+| `report` | Prints the published tables of Part A and Part B, plus a row for every scored run under `--out`. |
 
 ## Setup
 
@@ -43,13 +50,12 @@ pip install -e .               # Python >= 3.10
   [fdb/patches](fish_realtime_interaction_eval/fdb/patches).
 - **Cekura** needs `git` and [uv](https://docs.astral.sh/uv/). `run` clones cekura-bench at the pinned commit (into
   `CEKURA_BENCH_DIR`, default next to the data) and applies [our patch](fish_realtime_interaction_eval/cekura), which
-  adds three adapters.
-- **Offline open models** run in their own environments; see [drivers/README.md](drivers/README.md).
+  adds two adapters: `fish-online` (the hosted API) and `fish-local` (your server).
 
 ## Data
 
 ```bash
-fish-rt-interact run --config configs/gpt_realtime_21.yaml --bench all --out results --prepare-only
+fish-rt-interact run --config configs/fish_realtime_api.yaml --bench all --out results --prepare-only
 ```
 
 `run` downloads each benchmark's pinned public release into `./data` (`--data-dir`) and checks every file against the
@@ -61,41 +67,112 @@ checksums of the data we measured on. Nothing from the datasets is stored in thi
 - Sources, licenses and known differences: [fish_realtime_interaction_eval/data/README.md](fish_realtime_interaction_eval/data/README.md).
   Directory layouts and the files each step reads and writes: [DATA_CONTRACT.md](DATA_CONTRACT.md).
 
-## Models
-
-There is one YAML file per table row in [configs](configs). Each file names its API, server or offline driver. Keys
-and paths come from environment variables:
-
-| Kind | Variables |
-|---|---|
-| Hosted APIs | `FISH_API_KEY`, `OPENAI_API_KEY` (GPT-Realtime), `HIGGS_API_KEY`, `MOSS_API_KEY` (comma-separated for several accounts) |
-| Self-hosted server | `SOPHON_URL` (default `ws://127.0.0.1:18100/v1/realtime`) |
-| Offline open models | `*_PYTHON` and weight directories, listed in [drivers/README.md](drivers/README.md); `FDB_DRIVERS_DIR` if the package is not installed from this tree |
-| FDB judges | `OPENAI_API_KEY` and `OPENAI_BASE_URL` of an OpenAI-compatible endpoint; `FDB_BEHAVIOR_JUDGE_MODEL`, `FDB_UI_JUDGE_MODEL` (default `gpt-4o-2024-08-06`; on OpenRouter, `openai/gpt-4o-2024-08-06`) |
-| Tools | `FDB_PYTHON`, `FDB_OFFICIAL_CACHE`, `CEKURA_BENCH_DIR`, `UV` |
-| Fish Audio session cap | `FISH_SESSION_SLOT_DIR`: the lock files that keep all Fish Audio sessions on the machine at 10 or fewer (default `<temp dir>/fdb_fish_session_slots_<uid>`, shared by one user's processes) |
-
-Sophon v2 29B runs the model package's own `serve.sh` with its defaults (`--no-vision`), on one GPU of its own, with the
-client on the same machine. Fish Audio sessions never exceed 10 at once, over all FDB and Cekura processes together.
-
-## Reproducing the tables
+## Part B: the Fish Audio Realtime API
 
 ```bash
-for c in configs/*.yaml; do
-  fish-rt-interact run --config "$c" --bench all --out results
-done
+export FISH_API_KEY=...
+fish-rt-interact run    --config configs/fish_realtime_api.yaml --bench all --out results
 fish-rt-interact score  --out results
 fish-rt-interact report --out results --markdown tables.md --json tables.json
 ```
 
-- **Rows.** A row is one model in one setting: each API with its defaults (Higgs Realtime 1.5 with reasoning off,
-  MOSS-Live-1.1 at snapshot `moss-live-1.1-2026-12-03` without delegation). Offline models have no Cekura row, because
-  Cekura needs a live server.
-- **The ATD row.** The Fish Audio ATD (320 ms) cascade row is quoted from the
-  [ATD technical report](../../docs/Fish_Audio_ATD_Technical_Report.pdf), Tables 4, 5 and 6. The cascade server is not part
-  of this package.
-- **Runs.** One run per model. A rerun with the same arguments only runs what is missing. It stops if the config, or
-  what its environment variables expand to (URL, model, paths, settings; never keys), changed since the first run.
+- [configs/fish_realtime_api.yaml](configs/fish_realtime_api.yaml) has the settings of the published row:
+  api.fish.audio, model `realtime-1-mini`, the API's defaults (server turn detection, default instructions and
+  voice).
+- `session_cap: 10` in that file keeps all sessions of the hosted API at 10 or fewer at once, over every FDB and
+  Cekura process on the machine, with lock files in `FISH_SESSION_SLOT_DIR`.
+- Your result is printed as "Fish Audio Realtime APIᴼ (this package)", after the published Fish Audio Realtime API
+  row of Tables B1 to B3. The hosted service changes over time and your latency includes your own network path to
+  it, so expect some difference from the published row.
+
+## Part A: open weights
+
+### 1. Serve the model
+
+This package contains no server. You run one that combines:
+
+- [Realtime1-Mini-ATD](https://huggingface.co/fishaudio/realtime1-mini-atd): streaming turn detection, one decision
+  every 320 ms;
+- [Realtime1-Mini-Thinker](https://huggingface.co/fishaudio/realtime1-mini-thinker): reads the caller's audio and
+  writes the reply (both models: the
+  [Realtime1-Mini collection](https://huggingface.co/collections/fishaudio/fish-audio-realtime1-mini));
+- a streaming TTS that speaks the reply, for example [Fish Speech](https://github.com/fishaudio/fish-speech).
+
+The server exposes one WebSocket endpoint that speaks the same real-time protocol as the hosted API (OpenAI Realtime
+GA events) and takes all turn decisions itself: the client never commits a turn, never asks for a reply and never
+cancels one. The FDB client sends:
+
+| When | Event |
+|---|---|
+| Connect | WebSocket `{FISH_OPEN_URL}?model={FISH_OPEN_MODEL}`, without an `Authorization` header |
+| After `session.created` | `session.update` with `{"type": "realtime", "audio": {"input": {"format": {"type": "audio/pcm", "rate": 24000}}, "output": {"format": {"type": "audio/pcm", "rate": 24000}}}}`, plus `session_extra` if the config has one |
+| Every 20 ms, on a wall clock | `input_audio_buffer.append`, `audio` = 20 ms of base64 PCM16 mono at 24 kHz |
+
+It reads:
+
+| Event | What the client does |
+|---|---|
+| `session.created` | Required within 20 s of connecting; the client then sends `session.update`. |
+| `session.updated` | Required within 20 s; must echo `session.audio.input.format.rate` and `session.audio.output.format.rate` as 24000, or the run stops. Streaming starts. |
+| `response.created` (`response.id`) | A reply starts. |
+| `response.output_audio.delta` (`response_id`, `item_id`, `delta` = base64 PCM16 mono at 24 kHz; `response.audio.delta` is also read) | The audio plays from its arrival time on the input's timeline. |
+| `input_audio_buffer.speech_started` | Barge-in: audio of the replies in flight that has not played yet is erased, and any more of their audio is dropped. |
+| `input_audio_buffer.speech_stopped` | Logged. |
+| `response.done` (`response.id`, `status`) | The reply ends. `status: "failed"` fails the session. |
+| `error`, `session.idle_timeout`, `session.max_duration_reached` | The session fails and is retried. |
+
+On Cekura, the `fish-local` adapter is the harness's own OpenAI Realtime adapter with the URL taken from
+`FISH_OPEN_URL`. Its `session.update` also carries `instructions` (the benchmark's scenario prompt),
+`output_modalities` and a `turn_detection` entry, and it sends `Authorization: Bearer local`. Your server needs to
+honour the instructions; it may ignore the rest.
+
+### 2. Point the package at it
+
+```bash
+export FISH_OPEN_URL=ws://127.0.0.1:8080/v1/realtime   # your server; required
+export FISH_OPEN_MODEL=realtime1-mini                   # optional (this is the default); sent as ?model=
+```
+
+If your server needs extra session fields, add `session_extra` to the `fdb` section of
+[configs/fish_realtime1_mini_open.yaml](configs/fish_realtime1_mini_open.yaml), for example
+`session_extra: {fish: {language: en, clock: wall}}`. It is merged into the session of `session.update`. By default
+nothing extra is sent. It applies to FDB only; on Cekura the harness's adapter builds the session.
+
+### 3. Run, score, report
+
+```bash
+fish-rt-interact run    --config configs/fish_realtime1_mini_open.yaml --bench all --out results
+fish-rt-interact score  --out results
+fish-rt-interact report --out results --markdown tables.md --json tables.json
+```
+
+- Your result is printed as "Fish Audio ATD (320 ms) cascadeᴼ (this package)", after the published ATD row of
+  Tables A1 to A3. Your server has no session cap; set `concurrency` in the config to what it can serve.
+- **The published ATD row** is quoted from the [ATD technical report](../../docs/Fish_Audio_ATD_Technical_Report.pdf),
+  Tables 4, 5 and 6. Those numbers come from our internal serving stack (its TTS, pause verification and GPUs; see
+  the table note). A server you build yourself differs in all of these, so your numbers will differ from that row.
+
+## Environment variables
+
+| Kind | Variables |
+|---|---|
+| Part B | `FISH_API_KEY` |
+| Part A | `FISH_OPEN_URL` (required), `FISH_OPEN_MODEL` (default `realtime1-mini`) |
+| Session cap | `FISH_SESSION_SLOT_DIR`: the lock files behind `session_cap` (default `<temp dir>/fdb_fish_session_slots_<uid>`, shared by one user's processes) |
+| Data | `HF_TOKEN` (CANDOR), `FDB_SKIP_CANDOR` |
+| FDB judges | `OPENAI_API_KEY` and `OPENAI_BASE_URL` of an OpenAI-compatible endpoint; `FDB_BEHAVIOR_JUDGE_MODEL`, `FDB_UI_JUDGE_MODEL` (default `gpt-4o-2024-08-06`; on OpenRouter, `openai/gpt-4o-2024-08-06`) |
+| Tools | `FDB_PYTHON`, `FDB_OFFICIAL_CACHE`, `CEKURA_BENCH_DIR`, `UV` |
+
+## The tables
+
+- **Published rows.** A row is one model in one setting. Source "Ours": run by us with this evaluation code; the code
+  for models other than Fish Audio is not part of this release. Source "Ours (= ATD report)": the same runs as in the
+  ATD technical report. Source "ATD report": quoted from it. The notes under each part give every row's settings.
+- **Your rows.** Every setting directory under `--out` (`<out>/<setting>/config.yaml`, written by `run`) that has
+  scores adds a row "(this package)" with the source "This run" to each table it was scored on, right after the Fish
+  Audio row of its config's `part`. In `--json`, these rows also carry `"this_run": true` and `"setting"`.
+- **Runs.** A rerun with the same arguments only runs what is missing. It stops if the config, or what its
+  environment variables expand to (URL, model, settings; never keys), changed since the first run.
 - **Re-scoring.** `score --cache-only` reuses the transcripts and judge verdicts already on disk and fails instead of
   calling a judge.
 
@@ -107,43 +184,34 @@ fish-rt-interact report --out results --markdown tables.md --json tables.json
 | FDB v1.5 | Respond and resume rates for each overlap type | The official behaviour judge, `gpt-4o-2024-08-06`. |
 | Cekura | Pause handling (1 − false-alarm rate), turn taking (turn-end recall), overall (their mean), median reply latency | The benchmark's released TurnBench scorer, unchanged. |
 
-## How each group is run
+## How a run works
 
-- **Hosted APIs:** our client streams the audio over the vendor's public WebSocket API in 20 ms chunks on a wall clock,
-  and places the reply on the same timeline when it arrives. When the model is interrupted, audio it has not played
-  yet is dropped. Latency includes the network round trip from the client.
-- **Self-hosted server:** the same client, with the server on the same machine.
-- **Offline open models:** the official FDB protocol for open models. Each input file goes through the model step by
-  step without a wall clock, so latency counts model decisions only.
-
-Latencies are not comparable across groups.
+Our client streams the benchmark audio over the WebSocket in 20 ms chunks on a wall clock, and places the reply on
+the same timeline when it arrives. When the model is interrupted, audio it has not played yet is dropped. Latency
+includes the network round trip from the client: to api.fish.audio for Part B, to your server for Part A. Rows are
+compared only within a group, and latencies never across groups.
 
 ## What will not reproduce bit for bit
 
-- **Hosted APIs.** Their models and serving change over time, and their latency depends on where the client is.
+- **The hosted API.** Its model and serving change over time, and its latency depends on where the client is.
+- **Your server.** Your serving stack, TTS and hardware set its behaviour and latency.
 - **Judges.** Providers can change a judge's behaviour. The official FDB scripts call the judge again on every
   non-cached run, so their verdicts can change between runs.
-- **GPU inference.** Offline models and the parakeet ASR can differ slightly across GPUs and library versions.
+- **GPU inference.** The parakeet ASR can differ slightly across GPUs and library versions.
 - **Last digits.** The official v1.0 scripts sum in directory-listing order, so raw latencies can differ in the last
   floating-point digit between file systems, and Python 3.12 changed how `sum()` adds floats, so v1.5 latency means
   and speech features can also differ in the last digit from Python 3.10. The printed tables are not affected.
-- **Known differences from the official protocols:**
-  - PersonaPlex resamples its 16 kHz input with a zero-phase resampler (the official script's resampler adds 32 ms).
-  - DuplexCascade runs its LLM in bf16 (official demo: fp32).
-  - Output placement differs by model: frame t at t×80 ms for PersonaPlex and Moshika, (t+1)×80 ms for AmphionLive
-    and VoiceChat, and the k-th 1-second unit at k+1 s for MiniCPM-o, Venus and Sage.
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
-| `fish_realtime_interaction_eval/clients/` | Real-time clients: OpenAI Realtime protocol (GPT-Realtime, Fish Audio, Higgs, Sophon) and MOSS-Live |
-| `fish_realtime_interaction_eval/fdb/` | FDB inference (`realtime.py`, `offline.py`), scoring and collection, the patch to the official code |
-| `fish_realtime_interaction_eval/cekura/` | Cekura harness setup, Track 1 runs and scores, the patch with our three adapters |
+| `fish_realtime_interaction_eval/clients/` | The real-time client of Fish Audio's protocol (hosted API and your server) |
+| `fish_realtime_interaction_eval/fdb/` | FDB inference (`realtime.py`), scoring and collection, the patch to the official code |
+| `fish_realtime_interaction_eval/cekura/` | Cekura harness setup, Track 1 runs and scores, the patch with our two adapters |
 | `fish_realtime_interaction_eval/data/` | Data download, build and verification |
-| `fish_realtime_interaction_eval/report.py` | The tables |
-| `configs/` | One file per table row |
-| `drivers/` | Offline inference for the open models |
-| `tests/` | `pytest tests`; `tests/parity/` holds the mock server we compared clients with |
+| `fish_realtime_interaction_eval/report.py`, `published_tables.json` | The tables: the published results, plus your runs |
+| `configs/` | `fish_realtime_api.yaml` (Part B) and `fish_realtime1_mini_open.yaml` (Part A) |
+| `tests/` | `pytest tests`; `tests/parity/` holds the mock server the client tests run against |
 
 Third-party code, prompts and data are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

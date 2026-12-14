@@ -1,12 +1,13 @@
-"""Full-Duplex-Bench v1.0 / v1.5 through real-time APIs and self-hosted real-time servers.
+"""Full-Duplex-Bench v1.0 / v1.5 through Fish Audio's real-time protocol: the hosted Realtime API or a server you run
+on the open weights.
 
 For every sample and every input (``input.wav``; for v1.5 also ``clean_input.wav``) one fresh WebSocket session
-streams the input in 20 ms chunks on a wall clock, with the API's own server-side turn detection, and records the
-reply on the input's timeline (see ``clients.timeline``). Per sample the run tree holds
+streams the input in 20 ms chunks on a wall clock, with the server's own turn detection, and records the reply on the
+input's timeline (see ``clients.timeline``). Per sample the run tree holds
 
     <setting>/fdb/<v1_0|v1_5>/<subset>/<id>/
         <data files>              symlinks to the item's files listed in data/checksums/<bench>.json.gz
-        [clean_]output.wav        reply, mono PCM16 at the API's output rate, exactly as long as the input
+        [clean_]output.wav        reply, mono PCM16 at the server's output rate, exactly as long as the input
         [clean_]infer_meta.json   session stats (timings, events, interruptions, server echo of the settings)
 
 On any session failure nothing is written (the partial output is a temp file that is never renamed). Rerunning skips
@@ -14,24 +15,26 @@ inputs whose output and infer_meta.json exist, so it retries only the failed one
 
 Config (``fdb:`` section of a model config; strings may use ``${ENV}``)::
 
-    runner: realtime
-    provider: openai | higgs | fish | moss | sophon
+    provider: fish
     url: wss://...                  # opened as {url}?model={model}
     model: ...
-    api_key: ${...}                 # optional (self-hosted servers); several keys comma-separated, `concurrency` each
+    api_key: ${...}                 # optional (a server without authentication); several keys comma-separated,
+                                    # `concurrency` each
     spare_api_key: ${...}           # optional: keys that take over the slots of a key that runs out of credit
-    in_rate: 16000                  # PCM16 rate sent to the API
-    out_rate: 24000                 # PCM16 rate the API sends back
+    in_rate: 24000                  # PCM16 rate sent to the server
+    out_rate: 24000                 # PCM16 rate the server sends back
     chunk_ms: 20
     concurrency: 4                  # sessions per key
-    reasoning: 'off'                # Higgs only
-    server_label: ...               # optional free text saved in infer_meta.json (self-hosted server mode)
+    session_extra: {...}            # optional: merged into the session of session.update (default: nothing extra)
+    server_label: ...               # optional free text saved in infer_meta.json (e.g. what your server runs)
     attempts: 3                     # session attempts per input (busy refusals do not count)
     busy_waits: 30                  # busy / rate-limit refusals tolerated per input
     connect_interval: 0.5           # seconds between session opens
 
-Fish Audio's Realtime API: all sessions together, over every process on the machine, never exceed 10 (lock files in
-``$FISH_SESSION_SLOT_DIR``, default ``<temp dir>/fdb_fish_session_slots_<uid>``; Cekura's Fish runs take them too).
+``session_cap`` at the top of the config (the hosted API's: 10) caps the sessions of all processes on the machine
+together: every session holds one of ``session_cap`` lock files in ``$FISH_SESSION_SLOT_DIR`` (default
+``<temp dir>/fdb_fish_session_slots_<uid>``) while it runs, and Cekura runs of the same config take them too. Without
+``session_cap`` (a local server) there is no such cap.
 """
 
 from __future__ import annotations
@@ -71,14 +74,13 @@ SUBSETS = {
 }
 PREFIXES = {"v1_0": [""], "v1_5": ["", "clean_"]}  # v1.5: the noisy input and its clean counterpart
 
-# Fish Audio's Realtime API: at most 10 sessions in total, summed over every process. The per-run check covers one
-# process; every Fish session also holds one of 10 lock files on this machine, which covers several processes.
-FISH_MAX_SESSIONS = 10
+# A config's session_cap (the hosted API's: 10) bounds its sessions summed over every process: the per-run check
+# covers one process; every session also holds one of session_cap lock files on this machine, which covers several.
 FISH_SLOT_DIR = (os.environ.get("FISH_SESSION_SLOT_DIR")
                  or os.path.join(tempfile.gettempdir(), f"fdb_fish_session_slots_{os.getuid()}"))
 
-_OPTIONS = {"runner", "provider", "url", "model", "api_key", "spare_api_key", "in_rate", "out_rate", "chunk_ms",
-            "concurrency", "reasoning", "server_label", "attempts", "busy_waits", "connect_interval"}
+_OPTIONS = {"provider", "url", "model", "api_key", "spare_api_key", "in_rate", "out_rate", "chunk_ms",
+            "concurrency", "session_extra", "server_label", "attempts", "busy_waits", "connect_interval"}
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -91,11 +93,11 @@ def _keys(value: Any, prefix: str) -> List[Tuple[str, str]]:
 
 
 def realtime_settings(config: Dict[str, Any]) -> Dict[str, Any]:
-    """Validate and expand a model config's ``fdb`` section for the real-time runner."""
+    """Validate and expand a model config's ``fdb`` section (and its top-level ``session_cap``)."""
     raw = config["fdb"]
     unknown = sorted(set(raw) - _OPTIONS)
     if unknown:
-        raise ValueError(f"unknown fdb option(s) for the realtime runner: {unknown}")
+        raise ValueError(f"unknown fdb option(s): {unknown}")
     sec = expand(raw)
     provider = sec.get("provider")
     if provider not in PROVIDERS:
@@ -103,24 +105,22 @@ def realtime_settings(config: Dict[str, Any]) -> Dict[str, Any]:
     for k in ("url", "model", "in_rate", "out_rate"):
         if not sec.get(k):
             raise ValueError(f"fdb.{k} is required")
-    reasoning = sec.get("reasoning")
-    if provider == "higgs" and reasoning not in ("on", "off"):
-        raise ValueError("fdb.reasoning must be 'on' or 'off' for Higgs")
+    extra = sec.get("session_extra")
+    if extra is not None and not isinstance(extra, dict):
+        raise ValueError("fdb.session_extra must be a mapping")
     session = SessionSettings(provider=provider, url=str(sec["url"]), model=str(sec["model"]),
                               in_rate=int(sec["in_rate"]), out_rate=int(sec["out_rate"]),
-                              chunk_ms=int(sec.get("chunk_ms", 20)),
-                              reasoning=reasoning if provider == "higgs" else None)
-    if provider == "openai" and (session.in_rate, session.out_rate) != (24000, 24000):
-        raise ValueError("OpenAI Realtime audio/pcm is 24 kHz only")
+                              chunk_ms=int(sec.get("chunk_ms", 20)), session_extra=extra or None)
     active = _keys(sec.get("api_key"), "key")
     spare = _keys(sec.get("spare_api_key"), "spare")
     if not active:
         active = [("nokey", "")]  # self-hosted endpoint without auth: one slot pool
     concurrency = int(sec.get("concurrency", 3))
-    if provider == "fish" and concurrency * len(active) > FISH_MAX_SESSIONS:
-        raise SystemExit(f"fish: at most {FISH_MAX_SESSIONS} Fish sessions in total (all processes together); "
+    cap = config.get("session_cap")
+    if cap and concurrency * len(active) > cap:
+        raise SystemExit(f"session_cap: at most {cap} sessions in total (all processes together); "
                          f"concurrency {concurrency} x {len(active)} key(s) is more")
-    return {"session": session, "active": active, "spare": spare, "concurrency": concurrency,
+    return {"session": session, "active": active, "spare": spare, "concurrency": concurrency, "session_cap": cap,
             "server_label": sec.get("server_label"), "attempts": int(sec.get("attempts", 3)),
             "busy_waits": int(sec.get("busy_waits", 30)), "connect_interval": float(sec.get("connect_interval", 0.5))}
 
@@ -323,8 +323,6 @@ async def process(run: Dict[str, Any], in_path: Path, out_path: Path, keys: KeyP
         meta["instructions"] = "(API default)"
         if run["server_label"]:
             meta["server_label"] = run["server_label"]
-        if s.provider == "higgs":
-            meta["reasoning"] = s.reasoning
         tmp = out_path.with_name(out_path.name + ".tmp")
         sf.write(str(tmp), buf, s.out_rate, subtype="PCM_16", format="WAV")
         meta_path.write_text(json.dumps(meta, indent=1, ensure_ascii=False))
@@ -349,7 +347,7 @@ async def _run_jobs(run: Dict[str, Any], jobs: List[Tuple[Path, Path]]) -> Dict[
     stats = {"done": 0, "error": 0}
     stop: List[str] = []
     sem = asyncio.Semaphore(run["concurrency"] * len(run["active"]))
-    slots = SessionSlots(FISH_MAX_SESSIONS, FISH_SLOT_DIR) if run["session"].provider == "fish" else None
+    slots = SessionSlots(run["session_cap"], FISH_SLOT_DIR) if run["session_cap"] else None
     bar = tqdm(total=len(jobs), desc=f"fdb {run['session'].provider}", unit="session", disable=not jobs)
 
     async def one(job: Tuple[Path, Path]) -> None:
@@ -369,7 +367,7 @@ async def _run_jobs(run: Dict[str, Any], jobs: List[Tuple[Path, Path]]) -> Dict[
 
 def run_fdb_realtime(config: Dict[str, Any], setting_dir: Path, roots: Dict[str, Path],
                      subsets: Optional[Sequence[str]] = None, limit: Optional[int] = None) -> Dict[str, Any]:
-    """Run every selected FDB input through the configured real-time API; resumable (see module docstring).
+    """Run every selected FDB input through the configured real-time server; resumable (see module docstring).
 
     ``roots`` maps "v1_0" / "v1_5" to prepared data roots laid out as <root>/<subset>/<id>/<files>.
     """
@@ -378,9 +376,8 @@ def run_fdb_realtime(config: Dict[str, Any], setting_dir: Path, roots: Dict[str,
     setting_dir = Path(setting_dir)
     jobs = build_run_tree(setting_dir, roots, subsets, limit)
     log.info("[RUN] provider=%s model=%s url=%s jobs=%d concurrency=%dx%d keys spare=%d chunk_ms=%d in_rate=%d "
-             "out_rate=%d%s", s.provider, s.model, s.url, len(jobs), run["concurrency"], len(run["active"]),
-             len(run["spare"]), s.chunk_ms, s.in_rate, s.out_rate,
-             f" reasoning={s.reasoning}" if s.provider == "higgs" else "")
+             "out_rate=%d session_cap=%s", s.provider, s.model, s.url, len(jobs), run["concurrency"],
+             len(run["active"]), len(run["spare"]), s.chunk_ms, s.in_rate, s.out_rate, run["session_cap"])
     result = asyncio.run(_run_jobs(run, jobs)) if jobs else {"done": 0, "error": 0, "stop": []}
     summary = {"fdb_realtime": config.get("setting_id"), "jobs": len(jobs), "done": result["done"],
                "error": result["error"], "not_run": len(jobs) - result["done"] - result["error"],

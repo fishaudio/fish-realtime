@@ -1,8 +1,9 @@
 """The FDB real-time client against the local mock server (tests/parity/mock_realtime_server.py): no network, no keys.
 
-For every provider: the exact session settings sent, the input audio (bytes, chunking and wall-clock pacing), the
-handling of a barge-in (queued audio erased, conversation.item.truncate only where the API supports it, late audio
-dropped), the output files, and resuming (a second run opens no session).
+For both forms of Fish Audio (the hosted API with a key and a session cap; a local server without either, with
+session_extra): the exact session settings sent, the input audio (bytes, chunking and wall-clock pacing), the handling
+of a barge-in (queued audio erased, no conversation.item.truncate, late audio dropped), the output files, the
+machine-wide session slots (taken only under a session cap), and resuming (a second run opens no session).
 """
 
 from __future__ import annotations
@@ -21,32 +22,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "parity"))
 from mock_realtime_server import CHUNK_BYTES, MockRealtimeServer, client_stream, pacing  # noqa: E402
 
 from fish_realtime_interaction_eval.clients import Timeline, load_input  # noqa: E402
+from fish_realtime_interaction_eval.clients.openai_compatible import merge  # noqa: E402
 from fish_realtime_interaction_eval.fdb import realtime  # noqa: E402
 
 KEY = "test-key"
+EXTRA = {"fish": {"language": "en", "clock": "wall"}}
+# fdb sections (plus the top-level session_cap) of the two forms.
 SETTINGS = {
-    "openai": dict(url=None, model="gpt-realtime-2.1", api_key=KEY, in_rate=24000, out_rate=24000),
-    "higgs": dict(url=None, model="higgs-realtime-1.5", api_key=KEY, in_rate=16000, out_rate=24000, reasoning="off"),
-    "fish": dict(url=None, model="realtime-1-mini", api_key=KEY, in_rate=24000, out_rate=24000),
-    "moss": dict(url=None, model="moss-live-1.1-2026-12-03", api_key=KEY, in_rate=16000, out_rate=24000),
-    "sophon": dict(url=None, model="sophon-realtime-v2-29b", in_rate=16000, out_rate=24000),
+    "api": dict(model="realtime-1-mini", api_key=KEY, in_rate=24000, out_rate=24000),
+    "open": dict(model="realtime1-mini", in_rate=24000, out_rate=24000, session_extra=EXTRA),
 }
-# The session settings each client must send (the published runs' settings).
+CAP = {"api": 10, "open": None}
+FORMATS = {"input": {"format": {"type": "audio/pcm", "rate": 24000}},
+           "output": {"format": {"type": "audio/pcm", "rate": 24000}}}
+# The session settings the client must send (the hosted API's: the published run's settings).
 HANDSHAKE = {
-    "openai": [{"type": "session.update", "session": {"type": "realtime", "audio": {"output": {"voice": "alloy"}}}}],
-    "higgs": [{"type": "session.update", "session": {
-        "type": "realtime", "model": "higgs-realtime-1.5", "output_modalities": ["audio"], "reasoning": {"effort": "off"},
-        "audio": {"input": {"format": {"type": "audio/pcm", "rate": 16000}, "turn_detection": {"type": "server_vad"}},
-                  "output": {"format": {"type": "audio/pcm", "rate": 24000}}}}}],
-    "fish": [{"type": "session.update", "session": {"type": "realtime", "audio": {
-        "input": {"format": {"type": "audio/pcm", "rate": 24000}},
-        "output": {"format": {"type": "audio/pcm", "rate": 24000}}}}}],
-    "sophon": [{"type": "session.update", "session": {"extra_body": {"language": "en"}}}],
-    "moss": [{"action": "attach_session", "session_id": None},
-             {"action": "media.configure", "playback": "server", "output_audio": {"format": "pcm16", "sample_rate": 24000}},
-             {"action": "session.update", "session": {"idle_timeout_s": None, "wake_policy": {"type": "none"},
-                                                      "reply_language": "en"}},
-             {"action": "mic_state", "enabled": True}],
+    "api": [{"type": "session.update", "session": {"type": "realtime", "audio": FORMATS}}],
+    "open": [{"type": "session.update", "session": {"type": "realtime", "audio": FORMATS, **EXTRA}}],
 }
 DURATION_S = 1.5
 DATA_JSON = {"v1_0": "interrupt.json", "v1_5": "metadata.json"}  # a data file of each item besides the audio
@@ -70,20 +62,30 @@ def _write_inputs(root: Path) -> dict:
     return files
 
 
-def _config(provider: str, url: str, **over) -> dict:
-    fdb = {"runner": "realtime", "provider": provider, **SETTINGS[provider], "url": url, "chunk_ms": 20,
-           "concurrency": 3, "attempts": 1, "connect_interval": 0.05, **over}
-    return {"setting_id": f"mock_{provider}", "fdb": {k: v for k, v in fdb.items() if v is not None}}
+def _config(form: str, url: str, **over) -> dict:
+    fdb = {"provider": "fish", **SETTINGS[form], "url": url, "chunk_ms": 20, "concurrency": 3, "attempts": 1,
+           "connect_interval": 0.05, **over}
+    return {"setting_id": f"mock_{form}", "session_cap": CAP[form], "fdb": fdb}
 
 
-async def _run(provider: str, tmp_path: Path, monkeypatch) -> tuple:
+class CountingSlots(realtime.SessionSlots):
+    made: list = []
+
+    def __init__(self, n: int, d: str) -> None:
+        CountingSlots.made.append(n)
+        super().__init__(n, d)
+
+
+async def _run(form: str, tmp_path: Path, monkeypatch) -> tuple:
     monkeypatch.setattr(realtime, "FISH_SLOT_DIR", str(tmp_path / "fish_slots"))
+    CountingSlots.made = []
+    monkeypatch.setattr(realtime, "SessionSlots", CountingSlots)
     data = tmp_path / "data"
     inputs = _write_inputs(data)
     roots = {"v1_0": data / "v1_0", "v1_5": data / "v1_5"}
-    setting = tmp_path / "results" / f"mock_{provider}"
-    async with MockRealtimeServer(provider) as server:
-        config = _config(provider, server.url)
+    setting = tmp_path / "results" / f"mock_{form}"
+    async with MockRealtimeServer() as server:
+        config = _config(form, server.url)
         await asyncio.to_thread(realtime.run_fdb_realtime, config, setting, roots, None, None)
         n_first = len(server.sessions)
         await asyncio.to_thread(realtime.run_fdb_realtime, config, setting, roots, None, None)  # resume: nothing to do
@@ -91,34 +93,26 @@ async def _run(provider: str, tmp_path: Path, monkeypatch) -> tuple:
     return server, inputs, setting
 
 
-@pytest.mark.parametrize("provider", sorted(SETTINGS))
-def test_session_against_mock(provider, tmp_path, monkeypatch):
-    server, inputs, setting = asyncio.run(_run(provider, tmp_path, monkeypatch))
-    s = SETTINGS[provider]
+@pytest.mark.parametrize("form", sorted(SETTINGS))
+def test_session_against_mock(form, tmp_path, monkeypatch):
+    server, inputs, setting = asyncio.run(_run(form, tmp_path, monkeypatch))
+    s = SETTINGS[form]
     assert len(server.sessions) == 3  # v1.0 input, v1.5 input and clean_input
+    # The machine-wide session slots exist only under a session cap (the hosted API), once per run with jobs.
+    assert CountingSlots.made == ([10] if CAP[form] else [])
 
     chunk = s["in_rate"] * 2 * 20 // 1000
     expected_audio = {load_input(p, s["in_rate"])[0] for p in inputs.values()}
     for sess in server.sessions:
         assert sess.path == f"/v1/realtime?model={s['model']}"
-        if provider == "sophon":
-            assert "authorization" not in sess.headers
-        else:
+        if s.get("api_key"):
             assert sess.headers["authorization"] == f"Bearer {KEY}"
-        stream = client_stream(sess, provider)
-        msgs = [c["msg"] for c in stream["controls"]]
-        n_hand = len(HANDSHAKE[provider])
-        assert msgs[:n_hand] == HANDSHAKE[provider]
-        assert all(c["frames_before"] == 0 for c in stream["controls"][:n_hand])  # handshake before any audio
-        rest = msgs[n_hand:]
-        if provider in ("openai", "higgs"):  # barge-in while reply A played: history truncated to what was heard
-            assert [m["type"] for m in rest] == ["conversation.item.truncate"]
-            assert rest[0]["item_id"] == "item_A" and rest[0]["content_index"] == 0
-            assert abs(rest[0]["audio_end_ms"] - 300) <= 60
-        elif provider == "moss":
-            assert rest == [{"action": "session.close"}]
         else:
-            assert rest == []
+            assert "authorization" not in sess.headers
+        stream = client_stream(sess)
+        msgs = [c["msg"] for c in stream["controls"]]
+        assert msgs == HANDSHAKE[form]  # nothing after the handshake: no truncate, commit or response.create
+        assert all(c["frames_before"] == 0 for c in stream["controls"])  # handshake before any audio
 
         frames = stream["frames"]
         pcm = b"".join(f for _, f in frames)
@@ -137,9 +131,10 @@ def test_session_against_mock(provider, tmp_path, monkeypatch):
         assert sr == s["out_rate"] and len(wav) == round(DURATION_S * s["out_rate"])
         meta = json.loads((out / f"{prefix}infer_meta.json").read_text())
         assert (meta["provider"], meta["model"], meta["in_rate"], meta["out_rate"], meta["chunk_ms"]) == \
-               (provider, s["model"], s["in_rate"], s["out_rate"], 20)
+               ("fish", s["model"], s["in_rate"], s["out_rate"], 20)
         assert meta["instructions"] == "(API default)"
-        assert meta.get("reasoning") == s.get("reasoning")
+        assert meta["truncates_sent"] == 0
+        assert meta["session"].get("fish") == s.get("session_extra", {}).get("fish")  # the server's echo of extras
         # Reply A (0.4 s) and B (0.3 s) arrive; the late chunk of A after the barge-in is dropped.
         assert meta["audio_bytes_received"] == 7 * CHUNK_BYTES
         assert meta["audio_bytes_dropped_after_interrupt"] == CHUNK_BYTES
@@ -148,13 +143,31 @@ def test_session_against_mock(provider, tmp_path, monkeypatch):
         assert abs(np.count_nonzero(wav) / sr - 0.6) <= 0.05
 
 
-def test_fish_session_cap():
-    base = {"runner": "realtime", "provider": "fish", "url": "ws://x", "model": "m", "in_rate": 24000, "out_rate": 24000}
-    realtime.realtime_settings({"fdb": {**base, "api_key": "k", "concurrency": 10}})
+BASE = {"provider": "fish", "url": "ws://x", "model": "m", "in_rate": 24000, "out_rate": 24000}
+
+
+def test_session_cap_applies_only_when_set():
+    realtime.realtime_settings({"session_cap": 10, "fdb": {**BASE, "api_key": "k", "concurrency": 10}})
     with pytest.raises(SystemExit):
-        realtime.realtime_settings({"fdb": {**base, "api_key": "k", "concurrency": 11}})
+        realtime.realtime_settings({"session_cap": 10, "fdb": {**BASE, "api_key": "k", "concurrency": 11}})
     with pytest.raises(SystemExit):
-        realtime.realtime_settings({"fdb": {**base, "api_key": "k1,k2", "concurrency": 6}})
+        realtime.realtime_settings({"session_cap": 10, "fdb": {**BASE, "api_key": "k1,k2", "concurrency": 6}})
+    run = realtime.realtime_settings({"fdb": {**BASE, "concurrency": 16}})  # a local server: no cap
+    assert run["session_cap"] is None and run["active"] == [("nokey", "")]
+
+
+def test_session_extra_is_merged_into_the_session():
+    base = {"type": "realtime", "audio": {"input": {"format": {"rate": 24000}}, "output": {"format": {"rate": 24000}}}}
+    assert merge(base, None) == base  # default: nothing extra
+    assert merge(base, {"fish": {"language": "en"}}) == {**base, "fish": {"language": "en"}}
+    merged = merge(base, {"audio": {"output": {"voice": "v"}}})
+    assert merged["audio"]["output"] == {"format": {"rate": 24000}, "voice": "v"}
+    assert merged["audio"]["input"] == base["audio"]["input"] and "voice" not in base["audio"]["output"]
+    run = realtime.realtime_settings({"fdb": {**BASE, "session_extra": {"fish": {"clock": "wall"}}}})
+    assert run["session"].session_extra == {"fish": {"clock": "wall"}}
+    assert realtime.realtime_settings({"fdb": BASE})["session"].session_extra is None
+    with pytest.raises(ValueError, match="session_extra"):
+        realtime.realtime_settings({"fdb": {**BASE, "session_extra": "fish"}})
 
 
 def test_session_slots_cap(tmp_path):
@@ -190,23 +203,23 @@ def test_timeline_queue_and_interrupt(monkeypatch):
 
 def test_unknown_option_rejected():
     with pytest.raises(ValueError):
-        realtime.realtime_settings({"fdb": {"runner": "realtime", "provider": "openai", "url": "ws://x", "model": "m",
-                                            "in_rate": 24000, "out_rate": 24000, "instructions": "x"}})
+        realtime.realtime_settings({"fdb": {**BASE, "instructions": "x"}})
+    with pytest.raises(ValueError):
+        realtime.realtime_settings({"fdb": {**BASE, "provider": "other"}})
 
 
 def test_reused_reply_id_after_barge_in_plays(monkeypatch):
-    """Higgs reuses a reply id after a barge-in: audio of the new reply with that id must be kept."""
+    """A server may reuse a reply id after a barge-in: audio of the new reply with that id must be kept."""
     import base64
 
     from fish_realtime_interaction_eval.clients import SessionSettings
-    from fish_realtime_interaction_eval.clients.openai_compatible import HiggsProvider
+    from fish_realtime_interaction_eval.clients.openai_compatible import FishProvider
 
     clock = [100.0]
     monkeypatch.setattr("fish_realtime_interaction_eval.clients.timeline.time.monotonic", lambda: clock[0])
     tl = Timeline(1000, 5000)
     tl.t0 = 100.0
-    p = HiggsProvider(None, SessionSettings("higgs", "ws://mock", "m", 1000, 1000), tl)
-    p.send_truncate = False
+    p = FishProvider(None, SessionSettings("fish", "ws://mock", "m", 1000, 1000), tl)
     pcm = base64.b64encode(np.ones(100, "<i2").tobytes()).decode()
 
     def send(**e):

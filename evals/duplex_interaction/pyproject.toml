@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fish-realtime-interaction-eval"
 version = "0.1.0"
-description = "Full-duplex interaction evaluation of Fish Audio ATD and real-time voice APIs (Full-Duplex-Bench v1.0/v1.5, Cekura turn-taking-bench)"
+description = "Full-duplex interaction evaluation of Fish Audio Realtime1-Mini, hosted API and open weights (Full-Duplex-Bench v1.0/v1.5, Cekura turn-taking-bench)"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -28,6 +28,7 @@ fish-rt-interact = "fish_realtime_interaction_eval.cli:main"
 include = ["fish_realtime_interaction_eval*"]
 
 [tool.setuptools.package-data]
+"fish_realtime_interaction_eval" = ["published_tables.json"]
 "fish_realtime_interaction_eval.data" = ["checksums/*.json.gz", "README.md"]
 "fish_realtime_interaction_eval.cekura" = ["*.patch"]
 "fish_realtime_interaction_eval.fdb" = ["patches/*.patch"]
