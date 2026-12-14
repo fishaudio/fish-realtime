@@ -1,0 +1,24 @@
+# Ming-3.0-audio-tiny, offline (thinking on, temperature 1.0). Server: gateways/serve/ming_serve.sh.
+name: Ming-3.0-audio-tiny
+setting: ming_tiny_think
+table: offline
+size_group: similar
+weights: open
+mmau_pro:
+  multi_audio: parts
+client:
+  type: openai_chat
+  api_url: ${MING_URL}
+  model: ming-3.0-audio-tiny
+  max_concurrent: ${MING_CONCURRENCY:-16}
+  max_retries: 10
+  timeout_s: 7200
+  enable_thinking: true
+  max_tokens: 8192
+  temperature: 1.0
+  top_p: 0.9
+  top_k: 30
+  min_p: 0.0
+  repetition_penalty: 1.0
+  presence_penalty: 0.0
+  frequency_penalty: 0.0
