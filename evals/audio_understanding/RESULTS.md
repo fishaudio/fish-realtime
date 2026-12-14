@@ -6,9 +6,12 @@ The published results of Fish Audio Realtime1-Mini and other models, December 20
 - **Table 2** is full duplex: audio is streamed at real-time speed.
 
 [README.md](README.md) explains how the rows were obtained and how to measure Fish's settings yourself.
-`fish-rt-eval report` prints the same tables; `tests/test_core.py` checks that this file matches it.
+`fish-rt-eval report` prints the same tables, and `python -m fish_realtime_eval.charts figures` redraws the
+charts; `tests/test_core.py` checks that this file and the charts match the numbers in `report.py`.
 
 ## Table 1. Offline audio understanding (whole clip in, text out; no turn detection)
+
+![Table 1 as bar charts](figures/table1_offline.svg)
 
 | Model | MMAU test-mini ↑ | MMSU ↑ | MMAR ↑ | BBA ↑ | Source |
 |---|---|---|---|---|---|
@@ -39,6 +42,8 @@ Fish: standalone Realtime1-Mini Thinker, three-run means with 95% bootstrap inte
 Ours (evaluated): our own runs, one per model, with the same data, prompts and scorers; MMAU and MMAR use the released choice lists and MMSU the option letters, scored as accuracy after extracting the final choice from the reply (every item counted); BBA is judged by an LLM on the text reply. Each model shows its best setting (thinking on or off, greedy or sampled), chosen by the mean over six benchmarks (these four plus Audio MultiChallenge and MMAU-Pro). This package ships only Fish's settings; the other rows are given as results.
 
 ## Table 2. Full-duplex voice agents (audio streamed at real-time speed)
+
+![Table 2 as bar charts](figures/table2_duplex.svg)
 
 | Model | BBA ↑ | AudioMC ↑ | MMAU test-mini ↑ | MMAR ↑ | MMSU ↑ | MMAU-Pro ↑ |
 |---|---|---|---|---|---|---|
