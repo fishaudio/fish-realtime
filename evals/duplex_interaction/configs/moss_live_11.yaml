@@ -1,0 +1,20 @@
+# MOSS-Live-1.1. MOSS hosted API, pinned snapshot, no delegation.
+name: MOSS-Live-1.1
+part: B
+group: api
+weights: commercial
+benches: [fdb_v1_0, fdb_v1_5, cekura]
+fdb:
+  runner: realtime
+  provider: moss
+  url: wss://api.mosi.cn/v1/realtime
+  model: moss-live-1.1-2026-12-03
+  api_key: ${MOSS_API_KEY}   # several keys comma-separated: `concurrency` sessions each
+  in_rate: 16000
+  out_rate: 24000
+  chunk_ms: 20
+  concurrency: 3
+cekura:
+  provider: moss-live
+  model: moss-live-1.1-2026-12-03
+  api_key: ${MOSS_API_KEY}   # the first key if several

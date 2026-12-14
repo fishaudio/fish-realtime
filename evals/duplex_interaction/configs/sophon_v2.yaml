@@ -1,0 +1,20 @@
+# Sophon v2 29B. Self-hosted with the model package's own real-time gateway.
+name: Sophon v2 29B
+part: A
+group: self_hosted
+weights: open
+benches: [fdb_v1_0, fdb_v1_5, cekura]
+fdb:
+  runner: realtime
+  provider: sophon
+  url: ${SOPHON_URL:-ws://127.0.0.1:18100/v1/realtime}
+  model: sophon-realtime-v2-29b
+  in_rate: 16000
+  out_rate: 24000
+  chunk_ms: 20
+  concurrency: 4
+  server_label: model package serve.sh defaults (COWORK=1 TH=2 SPEAK_MODEL=sophon-identity, system_en.txt, voice chelsie, server_vad) --no-vision
+cekura:
+  provider: sophon-local
+  model: sophon-realtime-v2-29b
+  url: ${SOPHON_URL:-ws://127.0.0.1:18100/v1/realtime}
