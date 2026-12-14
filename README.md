@@ -15,6 +15,9 @@
 <a target="_blank" href="docs/Fish_Audio_ATD_Technical_Report.pdf">
   <img alt="ATD Technical Report" src="https://img.shields.io/badge/Paper-ATD-b31b1b?style=flat-square"/>
 </a>
+<a target="_blank" href="https://fish.audio/realtime1-mini/">
+  <img alt="Realtime1-Mini on fish.audio" src="https://img.shields.io/badge/Website-Realtime1--Mini-0a7cff?style=flat-square"/>
+</a>
 <a target="_blank" href="https://fish.ai">
   <img alt="Live Demo" src="https://img.shields.io/badge/Demo-fish.ai-1f7a8c?style=flat-square"/>
 </a>
