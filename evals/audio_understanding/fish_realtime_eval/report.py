@@ -113,8 +113,7 @@ DUPLEX_NOTES = [
 ]
 FISH_RT_NOTE = (
     "Fish Audio Realtime1-Mini (this package): the hosted real-time API run with configs/duplex/fish_realtime.yaml; "
-    "means of the runs with 95% bootstrap intervals over items. The hosted system now includes the Fish Audio Live 3 "
-    "voice layer, so this row measures a different system from the December 11-12 row above.")
+    "means of the runs with 95% bootstrap intervals over items.")
 
 
 def one_decimal(value: float) -> str:

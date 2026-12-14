@@ -160,8 +160,8 @@ def duplex_chart() -> str:
         DUPLEX_COLUMNS, [(None, rows)],
         [f"{O} open weights, {C} commercial. (delegation): the model's official delegation mode; the voice model "
          "hands hard questions to a backend LLM (DeepSeek V4.1 Flash).",
-         "Fish: the hosted API with default settings, run on December 11-12, 2026, before the Fish Audio Live 3 "
-         "voice layer was added; its turn detector ticked every 160 ms.",
+         "Fish: the hosted API with default settings, run on December 11-12, 2026; its turn detector ticked every "
+         "160 ms.",
          "MiniCPM-o 4.5, Sage-Interaction and Realtime-Venus-Audio take audio in 1-second units. Full notes in "
          "RESULTS.md."])
 

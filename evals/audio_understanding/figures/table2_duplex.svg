@@ -285,6 +285,6 @@
 <path d="M893.8,1060.0 L953.8,1060.0 Q957.8,1060.0 957.8,1064.0 L957.8,1070.0 Q957.8,1074.0 953.8,1074.0 L893.8,1074.0 Z" fill="#7a8699"/>
 <text x="963.8" y="1071" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">29.9</text>
 <text x="40" y="1134" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif"><tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> open weights, </tspan><tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> commercial. (delegation): the model&#x27;s official delegation mode; the voice model hands hard questions to a backend LLM (DeepSeek V4.1 Flash).</tspan></text>
-<text x="40" y="1154" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish: the hosted API with default settings, run on December 11-12, 2026, before the Fish Audio Live 3 voice layer was added; its turn detector ticked every 160 ms.</text>
+<text x="40" y="1154" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish: the hosted API with default settings, run on December 11-12, 2026; its turn detector ticked every 160 ms.</text>
 <text x="40" y="1174" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MiniCPM-o 4.5, Sage-Interaction and Realtime-Venus-Audio take audio in 1-second units. Full notes in RESULTS.md.</text>
 </svg>
