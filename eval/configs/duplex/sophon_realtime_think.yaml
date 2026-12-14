@@ -1,0 +1,21 @@
+# Sophon v2 full duplex (thinking on) through gateways/sophon_rt_gateway.py (in front of the model's gateway with gateways/sophon/gateway_bench.patch).
+name: Sophon v2
+setting: sophon_realtime_think
+table: duplex
+weights: open
+client:
+  type: openai_chat
+  api_url: ${SOPHON_RT_URL}
+  model: sophon-rt-c2
+  max_concurrent: ${SOPHON_RT_CONCURRENCY:-8}
+  max_retries: 3
+  timeout_s: 7200
+  enable_thinking: null
+  audio_pcm16: true
+  audio_pcm16_rate: 16000
+  max_history_turns: 4
+  temperature: 1.0
+  top_p: 0.9
+  top_k: 30
+  repetition_penalty: 1.0
+  frequency_penalty: 0.0

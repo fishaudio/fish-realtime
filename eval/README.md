@@ -1,0 +1,126 @@
+# fish-rt-eval: audio-understanding evaluation
+
+This is the code behind our two audio-understanding tables:
+
+- **Table 1, offline.** The whole clip goes in and text comes out. Benchmarks: MMAU test-mini, MMSU, MMAR and Big Bench Audio (BBA).
+- **Table 2, full duplex.** Audio is streamed at real-time speed and the model decides when to answer. Benchmarks: BBA, Audio MultiChallenge (AudioMC), MMAU test-mini, MMAR, MMSU and MMAU-Pro.
+
+One command-line tool, `fish-rt-eval`, has three subcommands:
+
+| Command | What it does |
+|---|---|
+| `run` | Asks a model every item, N times. It can be resumed, and it prepares the data first. |
+| `score` | Computes the official metrics, the headline metrics, the LLM judges and the MMAU-Pro scorer. |
+| `report` | Writes the run means with 95% bootstrap intervals, and both tables. |
+
+## Setup
+
+```bash
+cd eval                        # every command below runs from eval/
+pip install -e .               # Python >= 3.10
+```
+
+FFmpeg must be on PATH: it builds MMAU and MMSU and joins MMAU-Pro clips. The model servers and duplex gateways run
+in their own environments; see [gateways/README.md](gateways/README.md).
+
+## Data
+
+```bash
+fish-rt-eval run --config configs/offline/minicpmo45_offline_greedy.yaml --bench all --out results --prepare-only
+```
+
+`run` downloads each benchmark's pinned public release into `./data` (`--data-dir`) and builds the manifests in
+[DATA_CONTRACT.md](DATA_CONTRACT.md). It then checks every file against the checksums of the data we measured on.
+MMAU-Pro needs about 47.5 GB. Sources, licenses and every fix are listed in
+[fish_realtime_eval/data/README.md](fish_realtime_eval/data/README.md).
+
+Three fixes change what a model sees:
+
+- **MMSU:** empty options are dropped, so the later letters move up. This affects 368 items; in 280 of them the answer has a different letter than in the released A–D layout.
+- **MMAU:** the `(A) ` prefixes are stripped from choices and answers.
+- **MMAR:** empty choices are dropped.
+
+## Models
+
+There is one YAML file per model setting: 18 in [configs/offline](configs/offline) and 18 in [configs/duplex](configs/duplex). Each file
+names its server or API. Server addresses and keys come from environment variables:
+
+| Kind | Variables |
+|---|---|
+| Hosted APIs | `FISH_API_KEY`, `MOSS_API_KEY` (comma-separated for several accounts), `HIGGS_API_KEY` |
+| Delegation backend (MOSS-Live) | `DELEGATE_API_KEY` (OpenRouter) |
+| Self-hosted servers | `*_URL`, as listed in [gateways/README.md](gateways/README.md) |
+| Judges | `JUDGE_API_KEY` (OpenRouter); optional `JUDGE_BASE_URL`, `JUDGE_MODEL` |
+
+## Reproducing the tables
+
+```bash
+for c in configs/offline/*.yaml configs/duplex/*.yaml; do
+  [ "$(basename "$c")" = fish_thinker.yaml ] && continue   # not a table row, see below
+  fish-rt-eval run --config "$c" --bench all --runs 1 --out results
+done
+fish-rt-eval score  --out results
+fish-rt-eval report --out results --markdown tables.md --json tables.json
+```
+
+Table 1 uses only MMAU, MMSU, MMAR and BBA, but
+each model's setting is picked by the mean over all six benchmarks, so run all six.
+
+- **Rows and settings.** A table row is a model. A model can have several settings (greedy, sampled or thinking for offline models; with or without delegation for duplex models). `report` shows the setting with the best six-benchmark mean, and `tables.json` lists every candidate.
+- **Fish rows.** The Fish duplex row is the hosted API with default settings. The Fish offline row and the other models' reported numbers are quoted from the [technical report](../docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf), Table 4.
+- **Runs.** `--runs N` repeats every item; `report` averages the runs and bootstraps items. Our published rows are single runs: Big Bench Audio already asks every question three times.
+- **Resuming.** A rerun with the same arguments asks only the unanswered items. Some errors are final and count as wrong answers: model silence after every reminder ("no answer after N requests") and a gateway's HTTP 422 (silence, including after a delegated result). Other errors are asked again. A row that still fails at scoring time counts as wrong. `score` skips a run with fewer than all items, or with more than half of them failed.
+
+## Metrics
+
+| Benchmark | Headline | Also reported |
+|---|---|---|
+| MMAU test-mini, MMAR, MMSU | Accuracy after reading the final choice from the reply: `scoring/postprocess.py`, every item counted | The released official accuracy; for MMAU and MMAR, the LLM judge with `--choice-judge` |
+| BBA | LLM judge with the Artificial Analysis judge prompt, over 3,000 generations | |
+| AudioMC | APR: a dialogue passes only if every rubric item passes; the judge sees each item separately | ARS |
+| MMAU-Pro | The released scorer's overall weighted score | |
+
+When the reply names no option, the choice reader keeps the official verdict. For PersonaPlex 7B, PersonaPlex-RL and
+Moshika-RL only (`spoken_choice_rule`), it also reads options named inside spoken sentences.
+
+All rows use the same judge: DeepSeek V4.1 Flash on OpenRouter, reasoning off, temperature 0. Providers are pinned,
+with fallbacks disabled. Verdicts are cached next to each run, and `score --cache-only` makes no judge calls.
+
+The MMAU-Pro scorer (github.com/sonalkum/MMAUPro @960e93a4) needs its own environment and GPUs:
+NV-Embed-v2 and Qwen2.5-7B-Instruct, transformers 4.42.4. Set `MMAU_PRO_SCORE_PYTHON`, `MMAU_PRO_OFFICIAL`,
+`MMAU_PRO_HF_HOME`, `MMAU_PRO_NLTK_DATA` and `MMAU_PRO_SCORE_GPUS` (see `fish_realtime_eval/scoring/mmau_pro.py`).
+Without them, `score` writes `predictions.parquet` and prints the scoring commands.
+
+## The Fish offline Thinker
+
+[configs/offline/fish_thinker.yaml](configs/offline/fish_thinker.yaml) follows the technical report's Table 6:
+
+- thinking on, 32,768 tokens, temperature 1.0, top-p 0.9, top-k 30;
+- MMAU and MMAR graded by the LLM judge;
+- `--runs 3` (6 for AudioMC).
+
+We did not run it through this package. The report used our internal SGLang engine and re-judged AudioMC with
+GPT-5 Mini, so expect small differences on vLLM-Omni or SGLang-Omni.
+
+## What will not reproduce bit for bit
+
+- **Sampling.** Settings at temperature 1.0 (sampled and thinking modes) vary from run to run. Greedy settings can still differ slightly across GPUs, batch sizes and server versions.
+- **Hosted APIs.** Fish Audio, MOSS-Live and Higgs serve live models that may change. MOSS-Live is pinned to the `moss-live-1.1-2026-12-03` snapshot.
+- **Duplex timing.** A duplex model's answer depends on when it decides to speak, which depends on wall-clock timing. The Fish client re-asks a row whose audio fell more than 1.5 s + 10% behind real time. The MOSS-Live and Higgs clients and the gateways do not check this. We ran them without CPU or GPU contention and re-asked rows from sessions that lagged. Don't oversubscribe a client machine or a gateway's GPUs.
+- **Judges.** OpenRouter's providers can change the judge model's behaviour over time. Our judge caches would make our own predictions re-score exactly, but they are not included.
+- **MMAU-Pro scorer.** It runs neural judges on GPUs. We ran it with the reference attention kernels: `mmau_pro_score.py` explains why.
+- **AmphionLive (delegation), MMAU-Pro.** Of the published numbers, this is the only one we could not re-score from saved predictions when preparing this release; the other numbers re-score exactly with this package.
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `fish_realtime_eval/benches.py` | Item loaders and prompts |
+| `fish_realtime_eval/clients/` | `openai_chat`, `fish_realtime`, `moss_live` and `higgs_realtime` |
+| `fish_realtime_eval/scoring/` | Official rules, the choice reader, the judges and the MMAU-Pro driver |
+| `fish_realtime_eval/data/` | Data download, build and verification |
+| `configs/` | One file per model setting |
+| `gateways/` | Duplex gateways, server scripts and the Sophon gateway patch |
+| `tests/` | `pytest tests` |
+
+Third-party code, prompts and data are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

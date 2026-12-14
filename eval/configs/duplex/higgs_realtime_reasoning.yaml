@@ -1,0 +1,23 @@
+# Higgs Realtime 1.5 (hosted API), real-time mode with server VAD (reasoning on). Needs HIGGS_API_KEY.
+name: Higgs Realtime 1.5
+setting: higgs_realtime_reasoning
+table: duplex
+weights: commercial
+# Higgs ends sessions that run too long or go idle: model behaviour, kept as final answers on resume.
+final_errors: no answer after|session idle timeout|session max duration
+client:
+  type: higgs_realtime
+  api_key: ${HIGGS_API_KEY}
+  url: wss://api.boson.ai/v1/realtime
+  model: higgs-realtime-1.5
+  reasoning: 'on'
+  output_modality: audio
+  turn_detection: server_vad
+  chunk_ms: 100
+  settle_s: 1.0
+  auto_reply_wait_s: 4.0
+  max_triggers: 2
+  trigger_instructions: Please answer the question.
+  max_concurrent: 6
+  max_retries: 3
+  answer_timeout_s: 300

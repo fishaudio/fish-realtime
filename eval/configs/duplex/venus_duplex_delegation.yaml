@@ -1,0 +1,19 @@
+# Realtime-Venus-Audio full duplex through gateways/minicpmo_duplex_gateway.py (Venus weights, delegation to DeepSeek V4.1 Flash): the gateway streams the clip at 1x into the model's duplex loop and returns the reply transcript (the sampling fields are ignored by the gateway).
+name: Realtime-Venus-Audio
+setting: venus_duplex_delegation
+table: duplex
+weights: open
+delegation: true
+client:
+  type: openai_chat
+  api_url: ${VENUS_GATEWAY_URL}
+  model: realtime-venus-audio+delegate
+  max_concurrent: ${VENUS_GATEWAY_WORKERS:-2}
+  max_retries: 3
+  timeout_s: 7200
+  enable_thinking: false
+  temperature: 1.0
+  top_p: 0.9
+  top_k: 30
+  repetition_penalty: 1.0
+  frequency_penalty: 0.0

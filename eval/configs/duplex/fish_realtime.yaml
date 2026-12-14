@@ -1,0 +1,21 @@
+# Fish Audio Realtime1-Mini: the hosted real-time API with default settings (semantic turn detection, default instructions). Needs FISH_API_KEY.
+name: Fish Audio Realtime1-Mini
+setting: fish_realtime
+table: duplex
+weights: open
+highlight: true
+client:
+  type: fish_realtime
+  api_key: ${FISH_API_KEY}
+  url: wss://api.fish.audio/v1/realtime
+  model: realtime-1-mini
+  turn_detection: semantic_vad
+  eagerness: auto
+  chunk_ms: 100
+  settle_s: 1.0
+  auto_reply_wait_s: 4.0
+  max_triggers: 2
+  trigger_instructions: Please answer the question.
+  max_concurrent: 5
+  max_retries: 3
+  answer_timeout_s: 300
