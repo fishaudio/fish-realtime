@@ -13,27 +13,27 @@ charts; `tests/test_core.py` checks that this file and the charts match the numb
 
 ![Table 1 as bar charts](figures/table1_offline.svg)
 
-| Model | MMAU test-mini ↑ | MMSU ↑ | MMAR ↑ | BBA ↑ | AudioMC ↑ | MMAU-Pro ↑ | Source |
+| Model | BBA ↑ | AudioMC ↑ | MMAU test-mini ↑ | MMAR ↑ | MMSU ↑ | MMAU-Pro ↑ | Source |
 |---|---|---|---|---|---|---|---|
-| **Fish Audio Realtime1-Miniᴼ** | 76.9 [74.5, 79.2] | 84.3 [83.3, 85.2] | 72.0 [69.5, 74.5] | 99.7ˢ | 59.4 [55.7, 63.2] | 67.3 | Ours (technical report; MMAU-Pro our run) / AA |
+| **Fish Audio Realtime1-Miniᴼ** | 99.7ˢ | 59.4 [55.7, 63.2] | 76.9 [74.5, 79.2] | 72.0 [69.5, 74.5] | 84.3 [83.3, 85.2] | 67.3 | Ours (technical report; MMAU-Pro our run) / AA |
 | *Open models of similar or smaller size* |  |  |  |  |  |  |  |
-| Qwen3-Omni-30B-A3B-Instructᴼ | 77.5 | 69.0 | – | 58.7ˢ | – | – | Xu et al. (2025) / AA |
-| Qwen3-Omni-30B-A3B-Thinkingᴼ | 75.4 | 70.2 | 66.4* | – | – | – | Xu et al. (2025) / MMAR board |
-| Step-Audio-R1ᴼ | 77.7 | 75.9 | – | 98.7 | – | – | Tian et al. (2025) |
-| MiMo-Audio-7B-Instructᴼ | 74.9 | 61.7 | 63.6 | 72.9 | – | – | Xiaomi LLM-Core Team et al. (2025) |
-| Kimi-Audioᴼ | 69.6* | 59.8* | 48.0* | 59.4* | – | – | Wu et al. (2025a); Xiaomi LLM-Core Team et al. (2025) |
-| Ming-3.0-audio-tinyᴼ | 77.4 | 70.8 | 64.1 | 97.8 | 29.2 | 57.8 | Ours (evaluated) |
-| MiniCPM-o 4.5ᴼ | 76.9 | 67.0 | 64.8 | 83.4 | 19.9 | 58.9 | Ours (evaluated) |
-| Sophon v2ᴼ | 62.0 | 77.8 | 54.0 | 97.7 | 14.4 | 48.8 | Ours (evaluated) |
-| Realtime-Venus-Audioᴼ | 74.7 | 66.7 | 62.5 | 84.6 | 12.2 | 56.7 | Ours (evaluated) |
-| Sage-Interactionᴼ | 69.3 | 69.1 | 56.9 | 76.3 | 12.2 | 51.8 | Ours (evaluated) |
+| Qwen3-Omni-30B-A3B-Instructᴼ | 58.7ˢ | – | 77.5 | – | 69.0 | – | Xu et al. (2025) / AA |
+| Qwen3-Omni-30B-A3B-Thinkingᴼ | – | – | 75.4 | 66.4* | 70.2 | – | Xu et al. (2025) / MMAR board |
+| Step-Audio-R1ᴼ | 98.7 | – | 77.7 | – | 75.9 | – | Tian et al. (2025) |
+| MiMo-Audio-7B-Instructᴼ | 72.9 | – | 74.9 | 63.6 | 61.7 | – | Xiaomi LLM-Core Team et al. (2025) |
+| Kimi-Audioᴼ | 59.4* | – | 69.6* | 48.0* | 59.8* | – | Wu et al. (2025a); Xiaomi LLM-Core Team et al. (2025) |
+| Ming-3.0-audio-tinyᴼ | 97.8 | 29.2 | 77.4 | 64.1 | 70.8 | 57.8 | Ours (evaluated) |
+| MiniCPM-o 4.5ᴼ | 83.4 | 19.9 | 76.9 | 64.8 | 67.0 | 58.9 | Ours (evaluated) |
+| Sophon v2ᴼ | 97.7 | 14.4 | 62.0 | 54.0 | 77.8 | 48.8 | Ours (evaluated) |
+| Realtime-Venus-Audioᴼ | 84.6 | 12.2 | 74.7 | 62.5 | 66.7 | 56.7 | Ours (evaluated) |
+| Sage-Interactionᴼ | 76.3 | 12.2 | 69.3 | 56.9 | 69.1 | 51.8 | Ours (evaluated) |
 | *Larger or proprietary models* |  |  |  |  |  |  |  |
-| Qwen3.5-Omni-Plusᶜ | 82.2 | 82.8 | 80.0 | 98.7ˢ | – | – | Qwen Team (2026b) / AA |
-| StepAudio 3 Realtimeᶜ | 79.0 | 90.6‡ | 86.5 | 98.1 / 99.7ˢ | – | – | Lin et al. (2026b) / AA |
-| Gemini 3.1 Proᶜ | 81.1* | 81.3* | 83.7* | – | – | – | Qwen Team (2026b) |
-| GPT-4o Audioᶜ | 62.5* | 56.4* | 63.5* | 70.2* | – | – | Xu et al. (2025); Xiaomi LLM-Core Team et al. (2025) |
-| Ming-3.0-audio-flashᴼ | 79.5 | 76.3 | 73.1 | 99.2 | 44.0 | 65.9 | Ours (evaluated) |
-| Higgs Realtime 1.5ᶜ | 70.2 | 59.3 | 58.6 | 82.7 | 23.5 | 53.9 | Ours (evaluated) |
+| Qwen3.5-Omni-Plusᶜ | 98.7ˢ | – | 82.2 | 80.0 | 82.8 | – | Qwen Team (2026b) / AA |
+| StepAudio 3 Realtimeᶜ | 98.1 / 99.7ˢ | – | 79.0 | 86.5 | 90.6‡ | – | Lin et al. (2026b) / AA |
+| Gemini 3.1 Proᶜ | – | – | 81.1* | 83.7* | 81.3* | – | Qwen Team (2026b) |
+| GPT-4o Audioᶜ | 70.2* | – | 62.5* | 63.5* | 56.4* | – | Xu et al. (2025); Xiaomi LLM-Core Team et al. (2025) |
+| Ming-3.0-audio-flashᴼ | 99.2 | 44.0 | 79.5 | 73.1 | 76.3 | 65.9 | Ours (evaluated) |
+| Higgs Realtime 1.5ᶜ | 82.7 | 23.5 | 70.2 | 58.6 | 59.3 | 53.9 | Ours (evaluated) |
 
 * Third-party evaluation. ˢ Speech output, measured by Artificial Analysis; other BBA scores are text output. ‡ Far above every other model. –: not reported; the quoted rows come from the technical report's Table 4, which has no AudioMC or MMAU-Pro.
 

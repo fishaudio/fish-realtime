@@ -22,46 +22,46 @@ from fish_realtime_eval.benches import BENCHES, LABELS
 
 logger = logging.getLogger(__name__)
 O, C = "ᴼ", "ᶜ"
-OFFLINE_COLUMNS = ["mmau", "mmsu", "mmar", "big_bench_audio", "audiomc", "mmau_pro"]
 DUPLEX_COLUMNS = ["big_bench_audio", "audiomc", "mmau", "mmar", "mmsu", "mmau_pro"]
+OFFLINE_COLUMNS = DUPLEX_COLUMNS  # both tables and charts list the six benchmarks in one order
 
 # Table 1. Fish Audio Realtime1-Mini's row and other models' reported numbers: Table 4 of the Realtime1-Mini
 # technical report (docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf), which has no AudioMC or MMAU-Pro.
 # * third-party evaluation; s speech output measured by Artificial Analysis; ‡ far above every other model.
 # Fish's AudioMC: the report's Table 8, six runs under the DeepSeek V4.1 Flash judge every row here uses (Table 5's
 # 63.6 is under GPT-5 Mini). Fish's MMAU-Pro: our own run of the Thinker (one run, 8,192-token output cap, 67.31).
-FISH_OFFLINE = ("Fish Audio Realtime1-Mini", O, "76.9 [74.5, 79.2]", "84.3 [83.3, 85.2]", "72.0 [69.5, 74.5]",
-                "99.7ˢ", "59.4 [55.7, 63.2]", "67.3", "Ours (technical report; MMAU-Pro our run) / AA")
+FISH_OFFLINE = ("Fish Audio Realtime1-Mini", O, "99.7ˢ", "59.4 [55.7, 63.2]", "76.9 [74.5, 79.2]",
+                "72.0 [69.5, 74.5]", "84.3 [83.3, 85.2]", "67.3", "Ours (technical report; MMAU-Pro our run) / AA")
 REPORTED = {
     "similar": [
-        ("Qwen3-Omni-30B-A3B-Instruct", O, "77.5", "69.0", "–", "58.7ˢ", "–", "–", "Xu et al. (2025) / AA"),
-        ("Qwen3-Omni-30B-A3B-Thinking", O, "75.4", "70.2", "66.4*", "–", "–", "–", "Xu et al. (2025) / MMAR board"),
-        ("Step-Audio-R1", O, "77.7", "75.9", "–", "98.7", "–", "–", "Tian et al. (2025)"),
-        ("MiMo-Audio-7B-Instruct", O, "74.9", "61.7", "63.6", "72.9", "–", "–", "Xiaomi LLM-Core Team et al. (2025)"),
-        ("Kimi-Audio", O, "69.6*", "59.8*", "48.0*", "59.4*", "–", "–",
+        ("Qwen3-Omni-30B-A3B-Instruct", O, "58.7ˢ", "–", "77.5", "–", "69.0", "–", "Xu et al. (2025) / AA"),
+        ("Qwen3-Omni-30B-A3B-Thinking", O, "–", "–", "75.4", "66.4*", "70.2", "–", "Xu et al. (2025) / MMAR board"),
+        ("Step-Audio-R1", O, "98.7", "–", "77.7", "–", "75.9", "–", "Tian et al. (2025)"),
+        ("MiMo-Audio-7B-Instruct", O, "72.9", "–", "74.9", "63.6", "61.7", "–", "Xiaomi LLM-Core Team et al. (2025)"),
+        ("Kimi-Audio", O, "59.4*", "–", "69.6*", "48.0*", "59.8*", "–",
          "Wu et al. (2025a); Xiaomi LLM-Core Team et al. (2025)"),
     ],
     "larger": [
-        ("Qwen3.5-Omni-Plus", C, "82.2", "82.8", "80.0", "98.7ˢ", "–", "–", "Qwen Team (2026b) / AA"),
-        ("StepAudio 3 Realtime", C, "79.0", "90.6‡", "86.5", "98.1 / 99.7ˢ", "–", "–", "Lin et al. (2026b) / AA"),
-        ("Gemini 3.1 Pro", C, "81.1*", "81.3*", "83.7*", "–", "–", "–", "Qwen Team (2026b)"),
-        ("GPT-4o Audio", C, "62.5*", "56.4*", "63.5*", "70.2*", "–", "–",
+        ("Qwen3.5-Omni-Plus", C, "98.7ˢ", "–", "82.2", "80.0", "82.8", "–", "Qwen Team (2026b) / AA"),
+        ("StepAudio 3 Realtime", C, "98.1 / 99.7ˢ", "–", "79.0", "86.5", "90.6‡", "–", "Lin et al. (2026b) / AA"),
+        ("Gemini 3.1 Pro", C, "–", "–", "81.1*", "83.7*", "81.3*", "–", "Qwen Team (2026b)"),
+        ("GPT-4o Audio", C, "70.2*", "–", "62.5*", "63.5*", "56.4*", "–",
          "Xu et al. (2025); Xiaomi LLM-Core Team et al. (2025)"),
     ],
 }
 # Table 1, our runs of other models (one run each, December 2026), each model at the setting with the best mean over
-# the six benchmarks: (model, weights, MMAU test-mini, MMSU, MMAR, BBA, AudioMC, MMAU-Pro).
+# the six benchmarks: (model, weights, BBA, AudioMC, MMAU test-mini, MMAR, MMSU, MMAU-Pro).
 OURS_OFFLINE = {
     "similar": [
-        ("Ming-3.0-audio-tiny", O, "77.4", "70.8", "64.1", "97.8", "29.2", "57.8"),
-        ("MiniCPM-o 4.5", O, "76.9", "67.0", "64.8", "83.4", "19.9", "58.9"),
-        ("Sophon v2", O, "62.0", "77.8", "54.0", "97.7", "14.4", "48.8"),
-        ("Realtime-Venus-Audio", O, "74.7", "66.7", "62.5", "84.6", "12.2", "56.7"),
-        ("Sage-Interaction", O, "69.3", "69.1", "56.9", "76.3", "12.2", "51.8"),
+        ("Ming-3.0-audio-tiny", O, "97.8", "29.2", "77.4", "64.1", "70.8", "57.8"),
+        ("MiniCPM-o 4.5", O, "83.4", "19.9", "76.9", "64.8", "67.0", "58.9"),
+        ("Sophon v2", O, "97.7", "14.4", "62.0", "54.0", "77.8", "48.8"),
+        ("Realtime-Venus-Audio", O, "84.6", "12.2", "74.7", "62.5", "66.7", "56.7"),
+        ("Sage-Interaction", O, "76.3", "12.2", "69.3", "56.9", "69.1", "51.8"),
     ],
     "larger": [
-        ("Ming-3.0-audio-flash", O, "79.5", "76.3", "73.1", "99.2", "44.0", "65.9"),
-        ("Higgs Realtime 1.5", C, "70.2", "59.3", "58.6", "82.7", "23.5", "53.9"),
+        ("Ming-3.0-audio-flash", O, "99.2", "44.0", "79.5", "73.1", "76.3", "65.9"),
+        ("Higgs Realtime 1.5", C, "82.7", "23.5", "70.2", "58.6", "59.3", "53.9"),
     ],
 }
 # Table 2, our runs (one run each, December 11-14, 2026), each model at its best setting:

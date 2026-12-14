@@ -9,8 +9,8 @@ This package evaluates Fish Audio's models on audio understanding: the open
 [Realtime1-Mini-Thinker](https://huggingface.co/fishaudio/realtime1-mini-thinker) offline, and the hosted
 Realtime1-Mini API in full duplex. Our two tables are in [RESULTS.md](RESULTS.md):
 
-- **Table 1, offline.** The whole clip goes in and text comes out. Benchmarks: MMAU test-mini, MMSU, MMAR, Big Bench Audio (BBA), Audio MultiChallenge (AudioMC) and MMAU-Pro.
-- **Table 2, full duplex.** Audio is streamed at real-time speed and the model decides when to answer. Benchmarks: BBA, Audio MultiChallenge (AudioMC), MMAU test-mini, MMAR, MMSU and MMAU-Pro.
+- **Table 1, offline.** The whole clip goes in and text comes out. Benchmarks: Big Bench Audio (BBA), Audio MultiChallenge (AudioMC), MMAU test-mini, MMAR, MMSU and MMAU-Pro.
+- **Table 2, full duplex.** Audio is streamed at real-time speed and the model decides when to answer. Benchmarks: the same six, in the same order.
 
 One command-line tool, `fish-rt-eval`, has three subcommands:
 
