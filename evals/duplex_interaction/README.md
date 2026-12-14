@@ -3,8 +3,8 @@
 > [!IMPORTANT]
 > **Reference implementation.** This is a reference implementation of our interaction evaluation, released for the
 > community to use. It is not our production environment. The hosted service runs its own serving stack, a different
-> turn-detection version (160 ms, not the open 320 ms ATD) and its own speech layer (Fish Audio Live 3), so numbers
-> from the open release and from the hosted API are not directly comparable.
+> turn-detection version (160 ms, not the open 320 ms ATD) and its own speech synthesis, so numbers from the open
+> release and from the hosted API are not directly comparable.
 
 This package evaluates Fish Audio Realtime1-Mini in its two forms. They are different systems and are never compared
 with each other:
@@ -12,8 +12,10 @@ with each other:
 - **Part A, open weights.** The three models of the
   [Realtime1-Mini collection](https://huggingface.co/collections/fishaudio/fish-audio-realtime1-mini) in a cascade:
   Realtime1-Mini-ATD (320 ms turn detection), Realtime1-Mini-Thinker and the S2-Pro TTS, on a server you run.
-- **Part B, Fish Audio Realtime API.** Our hosted Realtime API (Realtime1-Mini with the full-duplex Fish Audio Live 3
-  voice layer; its turn detector runs at 160 ms and is not the open ATD).
+- **Part B, Fish Audio Realtime API.** Our hosted Realtime API (Realtime1-Mini; its turn detector runs at 160 ms and is
+  not the open ATD).
+
+**Results:** the published tables, with charts, are in [RESULTS.md](RESULTS.md).
 
 `fish-rt-interact report` prints our published interaction tables. Their other rows (open full-duplex models in Part
 A, other hosted real-time APIs in Part B) are published results, stored in
@@ -167,6 +169,10 @@ fish-rt-interact report --out results --markdown tables.md --json tables.json
 
 ## The tables
 
+The published tables, their notes and one chart per table are in [RESULTS.md](RESULTS.md); `tests/test_results.py`
+checks that it matches `fish-rt-interact report` and that `figures/` matches
+`python -m fish_realtime_interaction_eval.charts figures`.
+
 - **Published rows.** A row is one model in one setting. Source "Ours": run by us with this evaluation code; the code
   for models other than Fish Audio is not part of this release. Source "Ours (= ATD report)": the same runs as in the
   ATD technical report. Source "ATD report": quoted from it. The notes under each part give every row's settings.
@@ -213,6 +219,8 @@ compared only within a group, and latencies never across groups.
 | `fish_realtime_interaction_eval/cekura/` | Cekura harness setup, Track 1 runs and scores, the patch with our two adapters |
 | `fish_realtime_interaction_eval/data/` | Data download, build and verification |
 | `fish_realtime_interaction_eval/report.py`, `published_tables.json` | The tables: the published results, plus your runs |
+| `fish_realtime_interaction_eval/charts.py` | The charts in `figures/`, drawn from `published_tables.json` |
+| `RESULTS.md`, `figures/` | The published tables and their charts |
 | `configs/` | `fish_realtime_api.yaml` (Part B) and `fish_realtime1_mini_open.yaml` (Part A) |
 | `tests/` | `pytest tests`; `tests/parity/` holds the mock server the client tests run against |
 

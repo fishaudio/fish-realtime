@@ -4,7 +4,8 @@
  "groups": {
   "api": "Hosted real-time APIs (public WebSocket, 20 ms real-time streaming)",
   "self_hosted": "Self-hosted real-time servers (20 ms real-time streaming, client on the same machine)",
-  "offline": "Open models, offline inference (official FDB protocol: input file in, time-aligned output file out)"
+  "offline_frame": "Open models, offline inference on 80 ms frames (official FDB protocol: input file in, time-aligned output file out)",
+  "offline_unit": "Open models, offline inference in 1-second units (official FDB protocol: input file in, time-aligned output file out)"
  },
  "parts": [
   {
@@ -12,7 +13,8 @@
    "heading": "Part A. Fish Audio ATD (open weights, 320 ms turn detection)",
    "groups": [
     "self_hosted",
-    "offline"
+    "offline_frame",
+    "offline_unit"
    ],
    "fish_row": "Fish Audio ATD (320 ms) cascadeᴼ",
    "tables": [
@@ -68,7 +70,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "PersonaPlex 7Bᴼ",
        "bold": false,
        "cells": [
@@ -85,7 +87,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "PersonaPlex-RLᴼ",
        "bold": false,
        "cells": [
@@ -102,7 +104,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "Moshika-RLᴼ",
        "bold": false,
        "cells": [
@@ -119,7 +121,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "AmphionLive-1.0-9Bᴼ",
        "bold": false,
        "cells": [
@@ -136,7 +138,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "VoiceChat 11Bᴼ",
        "bold": false,
        "cells": [
@@ -153,7 +155,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "DuplexCascadeᴼ",
        "bold": false,
        "cells": [
@@ -170,7 +172,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "MiniCPM-o 4.5ᴼ",
        "bold": false,
        "cells": [
@@ -187,7 +189,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "Realtime-Venus-Audioᴼ",
        "bold": false,
        "cells": [
@@ -204,7 +206,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "Sage-Interactionᴼ",
        "bold": false,
        "cells": [
@@ -271,7 +273,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "PersonaPlex 7Bᴼ",
        "bold": false,
        "cells": [
@@ -287,7 +289,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "PersonaPlex-RLᴼ",
        "bold": false,
        "cells": [
@@ -303,7 +305,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "Moshika-RLᴼ",
        "bold": false,
        "cells": [
@@ -319,7 +321,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "AmphionLive-1.0-9Bᴼ",
        "bold": false,
        "cells": [
@@ -335,7 +337,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "VoiceChat 11Bᴼ",
        "bold": false,
        "cells": [
@@ -351,7 +353,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_frame",
        "model": "DuplexCascadeᴼ",
        "bold": false,
        "cells": [
@@ -367,7 +369,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "MiniCPM-o 4.5ᴼ",
        "bold": false,
        "cells": [
@@ -383,7 +385,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "Realtime-Venus-Audioᴼ",
        "bold": false,
        "cells": [
@@ -399,7 +401,7 @@
        "source": "Ours"
       },
       {
-       "group": "offline",
+       "group": "offline_unit",
        "model": "Sage-Interactionᴼ",
        "bold": false,
        "cells": [
@@ -527,17 +529,17 @@
        "model": "Higgs Realtime 1.5ᶜ",
        "bold": false,
        "cells": [
-        "0.109",
-        "0.338",
-        "0.091",
-        "0.021",
-        "0.910",
-        "0.790",
-        "0.35",
-        "0.925",
-        "0.49"
+        "0.139",
+        "0.394",
+        "0.073",
+        "0.031",
+        "0.876",
+        "0.941",
+        "0.37",
+        "1.000",
+        "0.50"
        ],
-       "source": "Ours (= ATD report)"
+       "source": "Ours"
       },
       {
        "group": "api",
@@ -611,16 +613,16 @@
        "model": "Higgs Realtime 1.5ᶜ",
        "bold": false,
        "cells": [
-        "0.86",
-        "0.09",
+        "0.91",
+        "0.04",
         "0.00",
         "0.97",
         "0.44",
         "0.47",
         "0.65",
-        "0.31"
+        "0.32"
        ],
-       "source": "Ours (= ATD report)"
+       "source": "Ours"
       },
       {
        "group": "api",
@@ -704,7 +706,7 @@
     }
    ],
    "notes": [
-    "**Fish Audio Realtime API.** api.fish.audio, model realtime-1-mini, default settings (server turn detection, default instructions and voice). The hosted system runs Realtime1-Mini with the full-duplex Fish Audio Live 3 voice layer; its turn detector ticks every 160 ms (measured from its event timestamps) and is not the open 320 ms ATD of Part A.",
+    "**Fish Audio Realtime API.** api.fish.audio, model realtime-1-mini, default settings (server turn detection, default instructions and voice). The hosted system runs Realtime1-Mini; its turn detector ticks every 160 ms (measured from its event timestamps) and is not the open 320 ms ATD of Part A.",
     "**How the APIs are run.** Our client streams the benchmark audio over each vendor's public WebSocket API in 20 ms chunks on a wall clock and records the reply on the same timeline (reply audio placed at its arrival time; unplayed audio dropped when the model is interrupted). Latencies include wide-area network round trips from our client in the US.",
     "**Settings.** Every API keeps its default turn detection, voice and instructions on FDB; on Cekura every model gets the benchmark's scenario prompts. Higgs Realtime 1.5 with reasoning off (API default). MOSS-Live-1.1 pinned to moss-live-1.1-2026-12-03, without delegation.",
     "**Scoring.** FDB v1.0: official timing, TOR, backchannel frequency and JSD pipeline; the optional GPT-4-turbo relevance score is omitted (that model is retired). FDB v1.5: official behaviour judge gpt-4o-2024-08-06; Resp. = respond, Res. = resume. Cekura: the benchmark's released TurnBench scorer, unchanged; overall = mean of pause handling and turn taking; latency = median reply onset after the true turn end. One run per model.",

@@ -1,5 +1,5 @@
-# Fish Audio Realtime API: the hosted Realtime API (Realtime1-Mini with the full-duplex Fish Audio Live 3 voice layer;
-# its turn detector runs at 160 ms and is not the open 320 ms ATD of Part A). Default settings.
+# Fish Audio Realtime API: the hosted Realtime API (Realtime1-Mini; its turn detector runs at 160 ms and is not the
+# open 320 ms ATD of Part A). Default settings.
 # The report prints this run's rows after the published "Fish Audio Realtime API" rows of Part B.
 name: Fish Audio Realtime API
 part: B
