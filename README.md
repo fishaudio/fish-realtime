@@ -52,6 +52,13 @@ Our first open-weight real-time voice-agent series, built around a causal stream
 
 Read the [Realtime1-Mini Technical Report](docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf) for full architecture, training, and evaluation details.
 
+### Inference & Serving
+
+Realtime1-Mini comes with **Day-0 support** in both open-source omni-modality serving frameworks:
+
+- **[vLLM-Omni](https://github.com/vllm-project/vllm-omni)** — Efficient inference and serving framework for omni-modality models.
+- **[SGLang-Omni](https://github.com/sgl-project/sglang-omni)** — High-performance serving runtime for interactive omni-modality models.
+
 <details>
 <summary><b>Realtime1-Mini benchmark summary (click to expand)</b></summary>
 
