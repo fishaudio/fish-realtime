@@ -33,8 +33,7 @@ agent's own voice and never enters the conversation's history; `--no-fillers` tu
 Two GPUs: one for the agent model (66 GB of weights, so 96 GB or more), one that the turn detector (10 GB and 0.7 GB per call)
 and the speech model (8 GB of weights) share. The speech server fills most of the free memory with its cache unless it is told
 otherwise (`mem_fraction_static`), and then the turn detector fails. We ran this layout on B200 GPUs with 12 calls at once, about
-as many as the speech model's GPU can take. All three models fit on one GPU, but there they do not keep up with 12 calls: the first
-audio of a sentence came after 2 to 4 s instead of 0.5 s.
+as many as the speech model's GPU can take. All three models fit on one GPU, but there they do not keep up with that many calls.
 
 ```bash
 pip install -r requirements.txt
@@ -44,7 +43,8 @@ CUDA_VISIBLE_DEVICES=1 python -m atd_server.server --model fishaudio/realtime1-m
 
 # 2. the agent model, with vLLM-Omni (see below)
 CUDA_VISIBLE_DEVICES=0 vllm serve fishaudio/realtime1-mini-thinker --omni --deploy-config fish_omni_thinker.yaml \
-  --port 8000 --stage-init-timeout 1200 --init-timeout 1500
+  --port 8000 --stage-init-timeout 1200 --init-timeout 1500 \
+  --enable-prefix-caching --speculative-config '{"method": "mtp", "num_speculative_tokens": 3}'
 
 # 3. speech, with SGLang-Omni: from a clone of https://github.com/sgl-project/sglang-omni, installed as its documentation says,
 #    and with: uv pip install "descript-audiotools==0.7.2" "descript-audio-codec==1.0.0"
@@ -82,6 +82,8 @@ Only the model is taken from vLLM-Omni; the full-duplex part is this server. Goo
 
 - `fish_omni_thinker.yaml`, the configuration for the model on its own, comes with vLLM-Omni. Every turn of the caller is an
   audio clip of its own, so a server of another kind has to allow many clips in one request (`--limit-mm-per-prompt` in vLLM).
+- Prefix caching and speculative decoding (the model's own multi-token prediction) only make it faster, above all with many calls
+  at once.
 - No `--reasoning-parser` or `--tool-call-parser` is needed: `fish_duplex` reads the thinking and the tool calls from the model's
   text.
 - The first start compiles GPU kernels, which needs a CUDA toolkit (`CUDA_HOME`) and ten minutes or more, hence the timeouts;
@@ -99,8 +101,8 @@ it. Only clone voices you have the right to use.
 
 Without a GPU for speech, use the Fish Audio API: `--tts fish --voice <voice id>`, with the key in `FISH_API_KEY`.
 
-The two `stream_*` settings above make s2-pro send its first audio after 12 codec frames instead of 40, which starts a sentence
-after about 0.33 s instead of 0.60 s (one stream on a B200).
+The two `stream_*` settings above make s2-pro send its first audio after 12 codec frames instead of 40, so a sentence starts
+sooner.
 
 ## The session clock
 

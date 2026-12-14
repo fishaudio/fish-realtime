@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -27,6 +28,17 @@ def workers_with_patches() -> None:
         return subprocess.Popen(command, stdout=open(log_dir / f"worker_{index}.log", "w"), stderr=subprocess.STDOUT,
                                 env=os.environ.copy())
     controller._spawn_worker = _spawn_worker
+
+
+def insist(run, what: str, attempts: int = 3) -> None:
+    """tau2-bench 1.0.1 raises an error in the grading of a single call once all the other calls are done. ``run`` is called again
+    then; it makes only the calls that are missing."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return run()
+        except Exception:  # noqa: BLE001 - the domains after this one still have to be run
+            traceback.print_exc()
+            print(f"{what}: an error inside tau2-bench, attempt {attempt} of {attempts}", file=sys.stderr, flush=True)
 
 
 def main() -> None:
@@ -58,11 +70,12 @@ def main() -> None:
         tau2()
         return
     for domain in domains:
-        target = os.path.join(out, f"tau-{domain}")
-        resume = ["--auto-resume"] if os.path.isdir(target) else []
-        sys.argv = ["tau2", "run", "--domain", domain, *common, "--max-steps-seconds", "600",
-                    "--user-llm-args", json.dumps({"temperature": 0.0}), "--save-to", target, *resume, *rest]
-        tau2()
+        def run(domain=domain, target=os.path.join(out, f"tau-{domain}")) -> None:
+            resume = ["--auto-resume"] if os.path.isdir(target) else []
+            sys.argv = ["tau2", "run", "--domain", domain, *common, "--max-steps-seconds", "600",
+                        "--user-llm-args", json.dumps({"temperature": 0.0}), "--save-to", target, *resume, *rest]
+            tau2()
+        insist(run, domain)
 
 
 if __name__ == "__main__":
