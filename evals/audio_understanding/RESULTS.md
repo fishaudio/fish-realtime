@@ -11,7 +11,7 @@ charts; `tests/test_core.py` checks that this file and the charts match the numb
 
 ## Table 1. Offline audio understanding (whole clip in, text out; no turn detection)
 
-![Table 1 as bar charts](figures/table1_offline.svg)
+![Table 1 as bar charts](figures/table1.svg)
 
 | Model | BBA ↑ | AudioMC ↑ | MMAU test-mini ↑ | MMAR ↑ | MMSU ↑ | MMAU-Pro ↑ | Source |
 |---|---|---|---|---|---|---|---|
@@ -43,7 +43,7 @@ Ours (evaluated): our own runs, one per model, with the same data, prompts and s
 
 ## Table 2. Full-duplex voice agents (audio streamed at real-time speed)
 
-![Table 2 as bar charts](figures/table2_duplex.svg)
+![Table 2 as bar charts](figures/table2.svg)
 
 | Model | BBA ↑ | AudioMC ↑ | MMAU test-mini ↑ | MMAR ↑ | MMSU ↑ | MMAU-Pro ↑ |
 |---|---|---|---|---|---|---|

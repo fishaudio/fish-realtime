@@ -167,7 +167,7 @@ def duplex_chart() -> str:
 
 
 def render() -> Dict[str, str]:
-    return {"table1_offline.svg": offline_chart(), "table2_duplex.svg": duplex_chart()}
+    return {"table1.svg": offline_chart(), "table2.svg": duplex_chart()}
 
 
 def main(argv=None) -> None:
