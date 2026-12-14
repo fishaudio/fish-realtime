@@ -9,8 +9,9 @@
 This package evaluates Fish Audio Realtime1-Mini in its two forms. They are different systems and are never compared
 with each other:
 
-- **Part A, open weights.** Realtime1-Mini-ATD (320 ms turn detection) and Realtime1-Mini-Thinker in a cascade with a
-  streaming TTS, on a server you run.
+- **Part A, open weights.** The three models of the
+  [Realtime1-Mini collection](https://huggingface.co/collections/fishaudio/fish-audio-realtime1-mini) in a cascade:
+  Realtime1-Mini-ATD (320 ms turn detection), Realtime1-Mini-Thinker and the S2-Pro TTS, on a server you run.
 - **Part B, Fish Audio Realtime API.** Our hosted Realtime API (Realtime1-Mini with the full-duplex Fish Audio Live 3
   voice layer; its turn detector runs at 160 ms and is not the open ATD).
 
@@ -89,14 +90,15 @@ fish-rt-interact report --out results --markdown tables.md --json tables.json
 
 ### 1. Serve the model
 
-This package contains no server. You run one that combines:
+This package contains no server. You run one that combines the three models of the
+[Realtime1-Mini collection](https://huggingface.co/collections/fishaudio/fish-audio-realtime1-mini):
 
 - [Realtime1-Mini-ATD](https://huggingface.co/fishaudio/realtime1-mini-atd): streaming turn detection, one decision
-  every 320 ms;
+  every 320 ms (its model card has a streaming Python engine);
 - [Realtime1-Mini-Thinker](https://huggingface.co/fishaudio/realtime1-mini-thinker): reads the caller's audio and
-  writes the reply (both models: the
-  [Realtime1-Mini collection](https://huggingface.co/collections/fishaudio/fish-audio-realtime1-mini));
-- a streaming TTS that speaks the reply, for example [Fish Speech](https://github.com/fishaudio/fish-speech).
+  writes the reply (served with vLLM-Omni or SGLang-Omni);
+- [S2-Pro](https://huggingface.co/fishaudio/s2-pro): the streaming TTS that speaks the reply (SGLang-based streaming
+  engine in [Fish Speech](https://github.com/fishaudio/fish-speech)).
 
 The server exposes one WebSocket endpoint that speaks the same real-time protocol as the hosted API (OpenAI Realtime
 GA events) and takes all turn decisions itself: the client never commits a turn, never asks for a reply and never
