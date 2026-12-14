@@ -121,3 +121,51 @@ def test_openai_chat_payload(tmp_path):
     assert [part["type"] for part in content] == ["audio_url", "text"]
     assert content[0]["audio_url"]["url"].startswith("data:audio/wav;base64,")
     assert payload["chat_template_kwargs"] == {"enable_thinking": False} and payload["max_tokens"] == 8192
+
+
+def test_thinker_config_payload_and_parse(tmp_path, monkeypatch):
+    from fish_realtime_eval.clients.openai_chat import VllmAudioConfig, _build_payload, _parse_completion
+    from fish_realtime_eval.config import load_model_config
+
+    monkeypatch.delenv("FISH_THINKER_URL", raising=False)
+    monkeypatch.delenv("FISH_THINKER_MODEL", raising=False)
+    config = load_model_config(Path(__file__).parent.parent / "configs/offline/fish_thinker.yaml")
+    client = client_section(config)
+    assert client["api_url"] == "http://127.0.0.1:8000" and client["model"] == "fishaudio/realtime1-mini-thinker"
+    assert config["measured_fish_row"] and config["choice_headline"] == "judge" and not config["in_tables"]
+
+    wav = tmp_path / "a.wav"
+    with wave.open(str(wav), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\0\0" * 1600)
+    item = Item(key="k", input_audio=str(wav), prompt_text="Which sound?", metadata={})
+    fields = {k: v for k, v in client.items() if k != "type"}
+    payload = _build_payload(item, VllmAudioConfig(**fields), prompt_text=item.prompt_text)
+    assert payload["model"] == "fishaudio/realtime1-mini-thinker"
+    assert (payload["temperature"], payload["top_p"], payload["top_k"], payload["max_tokens"]) == (1.0, 0.9, 30, 32768)
+    assert payload["chat_template_kwargs"] == {"enable_thinking": True}
+
+    # The template renders the opening <think>: the completion holds the reasoning, </think>, then the answer.
+    answer, thinking, state = _parse_completion("The horn is loud.\n</think>\n\nCar horn", enable_thinking=True,
+                                                thinking_prefilled=None, finish_reason="stop")
+    assert (answer, state) == ("Car horn", "closed") and "horn is loud" in thinking
+    answer, _, state = _parse_completion("Still thinking about the", enable_thinking=True,
+                                         thinking_prefilled=None, finish_reason="length")
+    assert answer == "" and state == "unclosed_prefill"  # cut off before </think>: no answer, scored wrong
+
+
+def test_report_shows_the_measured_thinker_row():
+    from fish_realtime_eval.report import tables
+
+    def bench(mean, runs=3, ci=(70.0, 80.0)):
+        return {"mean": mean, "runs": runs, "ci95": list(ci)}
+    settings = {"fish_thinker": {"config": {"name": "Fish Audio Realtime1-Mini-Thinker", "table": "offline",
+                                            "setting": "fish_thinker", "in_tables": False, "measured_fish_row": True},
+                                 "benches": {"mmau": bench(76.94), "mmsu": bench(83.0), "mmar": bench(72.0)}}}
+    out = tables(settings)
+    line = next(l for l in out["markdown"].splitlines() if "Realtime1-Mini-Thinker" in l and "this package" in l)
+    assert "76.9 [70.0, 80.0]" in line and "Ours (this package, 3 runs)" in line and line.count("–") == 1
+    assert out["json"]["fish_thinker"]["setting"] == "fish_thinker"
+    assert tables({})["json"]["fish_thinker"] is None

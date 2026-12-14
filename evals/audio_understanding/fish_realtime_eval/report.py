@@ -56,6 +56,11 @@ OFFLINE_NOTES = [
     "counted); BBA is judged by an LLM on the text reply. Each model shows its best setting (thinking on or off, "
     "greedy or sampled), chosen by the mean over six benchmarks (these four plus Audio MultiChallenge and MMAU-Pro).",
 ]
+THINKER_NOTE = (
+    "Realtime1-Mini-Thinker (this package): the open weights (fishaudio/realtime1-mini-thinker) run with "
+    "configs/offline/fish_thinker.yaml under the technical report's protocol; means of the runs with 95% bootstrap "
+    "intervals over items; MMAU and MMAR graded by the LLM judge, MMSU by the final option, BBA by the LLM judge on "
+    "the text reply.")
 DUPLEX_NOTES = [
     "All rows evaluated by us with the same data, prompts and scorers. Audio is streamed into a live session at 1x "
     "speed and the model decides when to answer; text questions follow the audio (spoken by TTS for audio-only "
@@ -171,6 +176,25 @@ def _cell(entry: Dict[str, Any], bench: str) -> str:
     return one_decimal(result["mean"]) if result else "–"
 
 
+def _cell_ci(entry: Dict[str, Any], bench: str) -> str:
+    """Mean with its 95% interval when there is more than one run, as the technical report prints its row."""
+    result = entry["benches"].get(bench)
+    if not result:
+        return "–"
+    ci = result.get("ci95")
+    if ci and result.get("runs", 1) > 1:
+        return f"{one_decimal(result['mean'])} [{one_decimal(ci[0])}, {one_decimal(ci[1])}]"
+    return one_decimal(result["mean"])
+
+
+def measured_thinker(settings: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The open Thinker run with this package (a setting marked measured_fish_row), if it has any results."""
+    for sid, entry in sorted(settings.items()):
+        if entry["config"].get("measured_fish_row") and any(b in entry["benches"] for b in OFFLINE_COLUMNS):
+            return {"setting": sid, "entry": entry}
+    return None
+
+
 def _md_table(header: List[str], rows: List[List[str]]) -> str:
     lines = ["| " + " | ".join(header) + " |", "|" + "|".join("---" for _ in header) + "|"]
     lines += ["| " + " | ".join(row) + " |" for row in rows]
@@ -184,6 +208,12 @@ def tables(settings: Dict[str, Any]) -> Dict[str, Any]:
 
     header1 = ["Model", "MMAU test-mini ↑", "MMSU ↑", "MMAR ↑", "BBA ↑", "Source"]
     rows1 = [[f"**{FISH_OFFLINE[0]}{FISH_OFFLINE[1]}**", *FISH_OFFLINE[2:]]]
+    thinker = measured_thinker(settings)
+    if thinker:
+        runs = max(r.get("runs", 1) for r in thinker["entry"]["benches"].values())
+        rows1.append([f"**Realtime1-Mini-Thinker{O} (this package)**",
+                      *(_cell_ci(thinker["entry"], b) for b in OFFLINE_COLUMNS),
+                      f"Ours (this package, {runs} run{'s' if runs > 1 else ''})"])
     for group, title in (("similar", "Open models of similar or smaller size"), ("larger", "Larger or proprietary models")):
         rows1.append([f"*{title}*", "", "", "", "", ""])
         rows1 += [[f"{r[0]}{r[1]}", *r[2:]] for r in REPORTED[group]]
@@ -204,10 +234,12 @@ def tables(settings: Dict[str, Any]) -> Dict[str, Any]:
 
     markdown = "\n\n".join([
         "## Table 1. Offline audio understanding (whole clip in, text out; no turn detection)",
-        _md_table(header1, rows1), *OFFLINE_NOTES,
+        _md_table(header1, rows1), *OFFLINE_NOTES, *([THINKER_NOTE] if thinker else []),
         "## Table 2. Full-duplex voice agents (audio streamed at real-time speed)",
         _md_table(header2, rows2), *DUPLEX_NOTES])
     as_json = {
+        "fish_thinker": ({"setting": thinker["setting"], **{b: thinker["entry"]["benches"].get(b) for b in BENCHES}}
+                         if thinker else None),
         "offline": [{"model": p["name"], "setting": p["setting"], "candidates": p["candidates"],
                      **{b: p["entry"]["benches"].get(b) for b in BENCHES}} for p in offline],
         "duplex": [{"model": p["name"], "setting": p["setting"], "candidates": p["candidates"],
