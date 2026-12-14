@@ -68,6 +68,7 @@ FISH_NOTE = ("Fish Audio appears twice, as two different systems: Fish Audio Rea
              "detection) and Fish Audio Realtime1-Mini-ATD (open weights, 320 ms turn detection).")
 QUOTED_NOTE = ("* Quoted from the Fish Audio ATD technical report (our serving stack, not part of this package); every "
                "other row is our own run.")
+LATER_NOTE = "Our own results for the open-weight Realtime1-Mini, run with this package, will be added later."
 RUN_NOTES = {
     "api": "Hosted APIs: each vendor's public WebSocket, audio in 20 ms chunks in real time; latencies include network "
            "round trips from a client in the US.",
@@ -223,7 +224,7 @@ def chart(table: dict, fish_rows: set, label_w: float) -> str:
     present = {r["group"].split("_")[0] if r["group"].startswith("offline") else r["group"] for r in table["rows"]}
     notes = [FISH_NOTE]
     if any(r["source"] == "ATD report" for r in table["rows"]):
-        notes.append(QUOTED_NOTE)
+        notes += [QUOTED_NOTE, LATER_NOTE]
     notes += [RUN_NOTES[k] for k in ("api", "self_hosted", "offline") if k in present]
     if any("(s)" in c or "(ms)" in c for c in columns) and len(present) > 1:
         notes.append("Latencies depend on how a model is run (hosted APIs include network round trips), so compare "

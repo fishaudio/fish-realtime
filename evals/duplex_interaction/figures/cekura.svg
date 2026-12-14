@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 704" width="1240" height="704">
-<rect x="0" y="0" width="1240" height="704" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 724" width="1240" height="724">
+<rect x="0" y="0" width="1240" height="724" fill="#ffffff"/>
 <text x="40" y="36" font-size="22" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Cekura turn-taking-bench, public end-of-turn set, quiet condition</text>
 <text x="40" y="60" font-size="14" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">All models in one chart (Tables A3 and B3 of the published tables)</text>
 <rect x="40" y="80" width="14" height="12" rx="3" fill="#008a17"/>
@@ -135,9 +135,10 @@
 <text x="1122.6" y="499.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">1794</text>
 <text x="40" y="560" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio appears twice, as two different systems: Fish Audio Realtime1-Mini (API; hosted, 160 ms turn detection) and Fish Audio Realtime1-Mini-ATD (open weights, 320 ms turn detection).</text>
 <text x="40" y="580" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">* Quoted from the Fish Audio ATD technical report (our serving stack, not part of this package); every other row is our own run.</text>
-<text x="40" y="600" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Hosted APIs: each vendor&#x27;s public WebSocket, audio in 20 ms chunks in real time; latencies include network round trips from a client in the US.</text>
-<text x="40" y="620" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Self-hosted servers: audio in 20 ms chunks in real time, client on the same machine.</text>
-<text x="40" y="640" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Latencies depend on how a model is run (hosted APIs include network round trips), so compare them with care across these setups.</text>
-<text x="40" y="660" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Public end-of-turn set, quiet condition, official TurnBench scorer. Overall: mean of pause handling and turn taking. Latency: median reply onset in ms.</text>
-<text x="40" y="680" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif"><tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> open weights; </tspan><tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> commercial / proprietary.</tspan></text>
+<text x="40" y="600" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Our own results for the open-weight Realtime1-Mini, run with this package, will be added later.</text>
+<text x="40" y="620" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Hosted APIs: each vendor&#x27;s public WebSocket, audio in 20 ms chunks in real time; latencies include network round trips from a client in the US.</text>
+<text x="40" y="640" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Self-hosted servers: audio in 20 ms chunks in real time, client on the same machine.</text>
+<text x="40" y="660" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Latencies depend on how a model is run (hosted APIs include network round trips), so compare them with care across these setups.</text>
+<text x="40" y="680" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Public end-of-turn set, quiet condition, official TurnBench scorer. Overall: mean of pause handling and turn taking. Latency: median reply onset in ms.</text>
+<text x="40" y="700" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif"><tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> open weights; </tspan><tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> commercial / proprietary.</tspan></text>
 </svg>

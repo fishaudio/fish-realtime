@@ -3,7 +3,8 @@
 The published full-duplex interaction results of Fish Audio Realtime1-Mini and other models, December 2026. They come
 in two parts, which are different systems and are never compared with each other:
 
-- **Part A, open weights.** Fish Audio Realtime1-Mini-ATD (320 ms turn detection), next to open full-duplex models.
+- **Part A, open weights.** Fish Audio Realtime1-Mini-ATD (320 ms turn detection), quoted from the ATD technical
+  report, next to open full-duplex models. Our own results for the open-weight Realtime1-Mini, run with this package, will be added later.
 - **Part B, hosted APIs.** Fish Audio Realtime1-Mini (API; 160 ms turn detection), next to other hosted real-time APIs.
 
 Inside a part, rows are grouped by how the model is run: a self-hosted real-time server, offline on 80 ms frames,
@@ -81,7 +82,7 @@ technical report. The exact numbers and all notes are in the tables below.
 | **Fish Audio Realtime1-Mini-ATDᴼ** | 78.6 | 100.0 | 89.3 | 1068 | ATD report |
 | Sophon v2 29Bᴼ | 52.4 | 99.0 | 75.7 | 1031 | Ours |
 
-**Fish Audio Realtime1-Mini-ATD.** The open ATD, deciding every 320 ms, inside a cascade with Realtime1-Mini-Thinker and Fish Audio Drama 3 TTS, with semantic pause verification, served on H200 GPUs (ATD report, Section 5 and Appendix B). Quoted from the report; this package does not include the cascade server. FDB: task-neutral spoken-assistant prompt; Cekura: the benchmark's scenario prompts.
+**Fish Audio Realtime1-Mini-ATD.** The open ATD, deciding every 320 ms, inside a cascade with Realtime1-Mini-Thinker and Fish Audio Drama 3 TTS, with semantic pause verification, served on H200 GPUs (ATD report, Section 5 and Appendix B). Quoted from the report; this package does not include the cascade server. Our own results for the open-weight Realtime1-Mini, run with this package, will be added later. FDB: task-neutral spoken-assistant prompt; Cekura: the benchmark's scenario prompts.
 
 **How each group is run.** Self-hosted servers: our client streams the benchmark audio in 20 ms chunks on a wall clock to a server on the same machine and records the reply on the same timeline (reply audio placed at its arrival time; unplayed audio dropped when the model is interrupted). Offline open models: the official FDB protocol for open models; the whole input file is fed through the model step by step without a wall clock, so latency counts model decisions only (no serving or compute time). Latencies are not comparable across groups. The offline models were not run on Cekura, which needs a live server.
 

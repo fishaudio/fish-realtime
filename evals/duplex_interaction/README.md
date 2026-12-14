@@ -12,6 +12,8 @@ with each other:
 - **Part A, open weights.** The three models of the
   [Realtime1-Mini collection](https://huggingface.co/collections/fishaudio/fish-audio-realtime1-mini) in a cascade:
   Realtime1-Mini-ATD (320 ms turn detection), Realtime1-Mini-Thinker and the S2-Pro TTS, on a server you run.
+  Part A's Fish row is quoted from the ATD technical report for now; our own results for the open-weight
+  Realtime1-Mini, run with this package, will be added later.
 - **Part B, Fish Audio Realtime1-Mini (API).** Our hosted Realtime API (Realtime1-Mini; its turn detector runs at 160 ms and is
   not the open ATD).
 
