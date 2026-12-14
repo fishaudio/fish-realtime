@@ -106,8 +106,7 @@ DUPLEX_NOTES = [
     "official rubric prompts. MMAU, MMAR, MMSU: accuracy after extracting the final choice. MMAU-Pro: released "
     "official scorer.",
     "Fish Audio Realtime1-Mini: the hosted real-time API (api.fish.audio, model realtime-1-mini) with default settings "
-    "(server turn detection, default instructions), run on December 11-12, 2026. At that time the hosted system ran "
-    "Realtime1-Mini without the full-duplex Fish Audio Live 3 voice layer, which was added later; its turn detector "
+    "(server turn detection, default instructions), run on December 11-12, 2026. Its turn detector "
     "ticked every 160 ms (from the sessions' event timestamps), not the open-weight ATD's 320 ms.",
     "PersonaPlex 7B, PersonaPlex-RL, Moshika-RL: an extra rule reads spoken option answers for MMAU, MMAR and MMSU. "
     "VoiceChat 11B: MMAU-Pro open questions add \"Answer the question in one short sentence.\"",
