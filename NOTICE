@@ -1,0 +1,41 @@
+Fish Audio Realtime (Fish Audio Realtime1-mini & Fish Audio Automatic Turn Detection)
+These Fish Audio Materials are licensed under the Fish Audio Community License, Version 1.1.
+Copyright © 39 AI, INC. All Rights Reserved.
+
+================================================================================
+THIRD-PARTY NOTICES AND ATTRIBUTIONS
+================================================================================
+
+The Fish Audio Materials in this repository and its associated model weights
+incorporate or are initialized from the following third-party open-source
+components, each originally licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0):
+
+1. Qwen3.5-35B-A3B (https://huggingface.co/Qwen/Qwen3.5-35B-A3B)
+   Copyright 2026 Alibaba Cloud
+   Licensed under the Apache License, Version 2.0.
+   Modifications by 39 AI, INC. (Fish Audio): Initialized Realtime1-mini-Thinker
+   from Qwen3.5-35B-A3B and modified the model through audio-text alignment,
+   mid-training, supervised fine-tuning, and reinforcement learning for
+   real-time full-duplex voice agents.
+
+2. Qwen3.5-4B (https://huggingface.co/Qwen/Qwen3.5-4B)
+   Copyright 2026 Alibaba Cloud
+   Licensed under the Apache License, Version 2.0.
+   Modifications by 39 AI, INC. (Fish Audio): Initialized Fish Audio Automatic
+   Turn Detection (ATD) from Qwen3.5-4B, extended the vocabulary with streaming
+   turn and state tokens, and trained the model for real-time turn detection.
+
+3. Qwen3-Omni-30B-A3B-Captioner (https://huggingface.co/Qwen/Qwen3-Omni-30B-A3B-Captioner)
+   Copyright 2025 Alibaba Cloud
+   Licensed under the Apache License, Version 2.0.
+   Modifications by 39 AI, INC. (Fish Audio): Adapted the audio encoder into a
+   causal streaming audio encoder with non-centered log-mel frames, rotary
+   positional embeddings (RoPE), and past-only sliding-window attention, and
+   aligned it to Realtime1-mini-Thinker and ATD.
+
+Unmodified portions of the third-party components listed above remain subject
+to their original Apache License, Version 2.0 terms. All Fish Audio
+modifications, trained model weights, software, and documentation provided by
+39 AI, INC. are licensed under the Fish Audio Community License, Version 1.1
+(see LICENSE).
