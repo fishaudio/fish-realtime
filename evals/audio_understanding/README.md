@@ -122,7 +122,7 @@ offline under the technical report's protocol (Table 6):
    fish-rt-eval report --out results --markdown tables.md --json tables.json
    ```
 
-   Table 1 then gets a **Realtime1-Mini-Thinker (this package)** row with the measured means and intervals, next to
+   Table 1 then gets a **Fish Audio Realtime1-Mini-Thinker (this package)** row with the measured means and intervals, next to
    the technical report's row, and `tables.json` holds every number under `tables.fish_thinker`. Use `--limit 20` on `run`
    for a quick check of the server first; never publish numbers from `--limit` runs.
 

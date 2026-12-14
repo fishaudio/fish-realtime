@@ -147,8 +147,9 @@ def offline_chart() -> str:
          "other rows are quoted from the technical report, Table 4 (no AudioMC or MMAU-Pro).",
          "* Third-party evaluation. ˢ Speech output, measured by Artificial Analysis; other BBA scores are text "
          "output. ‡ Far above every other model.",
-         "Fish: the standalone Realtime1-Mini Thinker; AudioMC under the same DeepSeek V4.1 Flash judge as every row; "
-         "MMAU-Pro our own single run. Full notes in RESULTS.md."])
+         "Fish Audio Realtime1-Mini-Thinker: the open Thinker alone; its BBA is the production voice agent's speech "
+         "output. AudioMC: same judge as every row; MMAU-Pro: our own single run.",
+         "Full notes in RESULTS.md."])
 
 
 def duplex_chart() -> str:

@@ -1,9 +1,11 @@
 # Audio-understanding results
 
-The published results of Fish Audio Realtime1-Mini and other models, December 2026:
+The published results of Fish Audio's models and other models, December 2026:
 
-- **Table 1** is offline: the whole clip goes in and text comes out.
-- **Table 2** is full duplex: audio is streamed at real-time speed.
+- **Table 1** is offline: the whole clip goes in and text comes out. Fish's row is Fish Audio Realtime1-Mini-Thinker,
+  the open speech-in, text-out model.
+- **Table 2** is full duplex: audio is streamed at real-time speed. Fish's row is Fish Audio Realtime1-Mini, the
+  full-duplex voice agent (hosted API).
 
 [README.md](README.md) explains how the rows were obtained and how to measure Fish's settings yourself.
 `fish-rt-eval report` prints the same tables, and `python -m fish_realtime_eval.charts figures` redraws the
@@ -11,11 +13,11 @@ charts; `tests/test_core.py` checks that this file and the charts match the numb
 
 ## Table 1. Offline audio understanding (whole clip in, text out; no turn detection)
 
-![Table 1 as bar charts](figures/table1-307c70c9.svg)
+![Table 1 as bar charts](figures/table1-5ee25eea.svg)
 
 | Model | BBA ↑ | AudioMC ↑ | MMAU test-mini ↑ | MMAR ↑ | MMSU ↑ | MMAU-Pro ↑ | Source |
 |---|---|---|---|---|---|---|---|
-| **Fish Audio Realtime1-Miniᴼ** | 99.7ˢ | 59.4 [55.7, 63.2] | 76.9 [74.5, 79.2] | 72.0 [69.5, 74.5] | 84.3 [83.3, 85.2] | 67.3 | Ours (technical report; MMAU-Pro our run) / AA |
+| **Fish Audio Realtime1-Mini-Thinkerᴼ** | 99.7ˢ | 59.4 [55.7, 63.2] | 76.9 [74.5, 79.2] | 72.0 [69.5, 74.5] | 84.3 [83.3, 85.2] | 67.3 | Ours (technical report; MMAU-Pro our run) / AA |
 | *Open models of similar or smaller size* |  |  |  |  |  |  |  |
 | Qwen3-Omni-30B-A3B-Instructᴼ | 58.7ˢ | – | 77.5 | – | 69.0 | – | Xu et al. (2025) / AA |
 | Qwen3-Omni-30B-A3B-Thinkingᴼ | – | – | 75.4 | 66.4* | 70.2 | – | Xu et al. (2025) / MMAR board |
@@ -37,7 +39,7 @@ charts; `tests/test_core.py` checks that this file and the charts match the numb
 
 * Third-party evaluation. ˢ Speech output, measured by Artificial Analysis; other BBA scores are text output. ‡ Far above every other model. –: not reported; the quoted rows come from the technical report's Table 4, which has no AudioMC or MMAU-Pro.
 
-Fish: standalone Realtime1-Mini Thinker. MMAU, MMSU, MMAR: three-run means with 95% bootstrap intervals (technical report, Table 4); BBA: Artificial Analysis's speech-output score of the production voice agent. AudioMC: six-run mean APR under the DeepSeek V4.1 Flash judge that every row here uses (technical report, Table 8; 63.6 under the GPT-5 Mini judge of its Table 5). MMAU-Pro: our own run, not in the technical report: one run with the released official scorer and an 8,192-token output cap.
+Fish Audio Realtime1-Mini-Thinker: the open Thinker alone, offline. MMAU, MMSU, MMAR: three-run means with 95% bootstrap intervals (technical report, Table 4); BBA: Artificial Analysis's speech-output score of the production voice agent (Realtime1-Mini, which runs this Thinker). AudioMC: six-run mean APR under the DeepSeek V4.1 Flash judge that every row here uses (technical report, Table 8; 63.6 under the GPT-5 Mini judge of its Table 5). MMAU-Pro: our own run, not in the technical report: one run with the released official scorer and an 8,192-token output cap.
 
 Ours (evaluated): our own runs, one per model, with the same data, prompts and scorers; MMAU and MMAR use the released choice lists and MMSU the option letters, scored as accuracy after extracting the final choice from the reply (every item counted); BBA is judged by an LLM on the text reply; AudioMC is the APR under the DeepSeek V4.1 Flash judge; MMAU-Pro uses the released official scorer. Each model shows its best setting (thinking on or off, greedy or sampled), chosen by the mean over the six benchmarks. This package ships only Fish's settings; the other rows are given as results.
 

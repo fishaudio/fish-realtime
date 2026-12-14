@@ -25,12 +25,13 @@ O, C = "ᴼ", "ᶜ"
 DUPLEX_COLUMNS = ["big_bench_audio", "audiomc", "mmau", "mmar", "mmsu", "mmau_pro"]
 OFFLINE_COLUMNS = DUPLEX_COLUMNS  # both tables and charts list the six benchmarks in one order
 
-# Table 1. Fish Audio Realtime1-Mini's row and other models' reported numbers: Table 4 of the Realtime1-Mini
+# Table 1. Fish Audio Realtime1-Mini-Thinker's row (the open Thinker; Realtime1-Mini names the full-duplex agent)
+# and other models' reported numbers: Table 4 of the Realtime1-Mini
 # technical report (docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf), which has no AudioMC or MMAU-Pro.
 # * third-party evaluation; s speech output measured by Artificial Analysis; ‡ far above every other model.
 # Fish's AudioMC: the report's Table 8, six runs under the DeepSeek V4.1 Flash judge every row here uses (Table 5's
 # 63.6 is under GPT-5 Mini). Fish's MMAU-Pro: our own run of the Thinker (one run, 8,192-token output cap, 67.31).
-FISH_OFFLINE = ("Fish Audio Realtime1-Mini", O, "99.7ˢ", "59.4 [55.7, 63.2]", "76.9 [74.5, 79.2]",
+FISH_OFFLINE = ("Fish Audio Realtime1-Mini-Thinker", O, "99.7ˢ", "59.4 [55.7, 63.2]", "76.9 [74.5, 79.2]",
                 "72.0 [69.5, 74.5]", "84.3 [83.3, 85.2]", "67.3", "Ours (technical report; MMAU-Pro our run) / AA")
 REPORTED = {
     "similar": [
@@ -84,8 +85,9 @@ OFFLINE_NOTES = [
     "* Third-party evaluation. ˢ Speech output, measured by Artificial Analysis; other BBA scores are text output. "
     "‡ Far above every other model. –: not reported; the quoted rows come from the technical report's Table 4, "
     "which has no AudioMC or MMAU-Pro.",
-    "Fish: standalone Realtime1-Mini Thinker. MMAU, MMSU, MMAR: three-run means with 95% bootstrap intervals "
-    "(technical report, Table 4); BBA: Artificial Analysis's speech-output score of the production voice agent. "
+    "Fish Audio Realtime1-Mini-Thinker: the open Thinker alone, offline. MMAU, MMSU, MMAR: three-run means with 95% "
+    "bootstrap intervals (technical report, Table 4); BBA: Artificial Analysis's speech-output score of the "
+    "production voice agent (Realtime1-Mini, which runs this Thinker). "
     "AudioMC: six-run mean APR under the DeepSeek V4.1 Flash judge that every row here uses (technical report, "
     "Table 8; 63.6 under the GPT-5 Mini judge of its Table 5). MMAU-Pro: our own run, not in the technical report: "
     "one run with the released official scorer and an 8,192-token output cap.",
@@ -224,7 +226,7 @@ def tables(settings: Dict[str, Any]) -> Dict[str, Any]:
     header1 = ["Model", *(f"{LABELS[b]} ↑" for b in OFFLINE_COLUMNS), "Source"]
     rows1 = [[f"**{FISH_OFFLINE[0]}{FISH_OFFLINE[1]}**", *FISH_OFFLINE[2:]]]
     if thinker:
-        rows1.append([f"**Realtime1-Mini-Thinker{O} (this package)**",
+        rows1.append([f"**Fish Audio Realtime1-Mini-Thinker{O} (this package)**",
                       *(_cell_ci(thinker["entry"], b) for b in OFFLINE_COLUMNS),
                       f"Ours (this package, {_runs_label(thinker['entry'])})"])
     for group, title in (("similar", "Open models of similar or smaller size"), ("larger", "Larger or proprietary models")):
