@@ -54,26 +54,11 @@ class VllmAudioConfig:
     repetition_penalty: float = 1.0
     frequency_penalty: float = 0.0
     audio_mime: str = "audio/wav"
-    # Re-encode every audio as 16-bit PCM WAV before sending, for servers that read
-    # WAV with Python's ``wave`` module and accept nothing else (Sophon-Realtime's
-    # gateway rejects float, 24/32-bit and compressed files). Off: the file is sent
-    # as stored.
-    audio_pcm16: bool = False
-    # Send only the last N exchanges of a multi-turn history (an exchange: user
-    # turns, then the assistant's reply), for servers that read no further back.
-    # Sophon-Realtime's gateway keeps the last 4; long audio histories beyond that
-    # only exceed its 64 MiB request limit. None sends the whole history.
-    max_history_turns: Optional[int] = None
-    # With audio_pcm16: also convert to mono at this rate the way Sophon-Realtime's
-    # gateway does on arrival (channel mean, linear interpolation), so the model
-    # gets the same samples up to 16-bit rounding in a request small enough for
-    # its 64 MiB limit. None keeps the file's own rate and channels.
-    audio_pcm16_rate: Optional[int] = None
     enable_thinking: Optional[bool] = None
     # Whether the chat template renders the opening <think> into the prompt when
-    # thinking is on (Fish/Qwen's assistant prefix). None means it does. False is
-    # for templates that leave it to the model (Qwen3-style, e.g. MiniCPM-o):
-    # a completion without <think> is then a direct answer, not hidden reasoning.
+    # thinking is on (Fish's assistant prefix). None means it does. False is for
+    # templates that leave it to the model: a completion without <think> is then
+    # a direct answer, not hidden reasoning.
     thinking_prefilled: Optional[bool] = None
     max_tokens: Optional[int] = None
     # None leaves these out of the request (server defaults).
@@ -372,73 +357,9 @@ def _encode_audio_data_url_uncached(resolved_path: str, audio_mime: str) -> str:
 _encode_audio_data_url_cached = functools.lru_cache(maxsize=512)(_encode_audio_data_url_uncached)
 
 
-@functools.lru_cache(maxsize=512)
-def _encode_pcm16_data_url(resolved_path: str, resample_hz: Optional[int] = None) -> str:
-    """The audio as a 16-bit PCM WAV data URL (same rate and channels)."""
-    import io
-    import subprocess
-
-    import soundfile as sf
-
-    try:
-        # read as float and let the PCM_16 writer scale: reading a float file with
-        # dtype="int16" truncates its [-1, 1] samples to silence
-        data, rate = sf.read(resolved_path, dtype="float32", always_2d=False)
-        buffer = io.BytesIO()
-        sf.write(buffer, data, rate, format="WAV", subtype="PCM_16")
-        wav = buffer.getvalue()
-    except (RuntimeError, sf.LibsndfileError):  # a format libsndfile cannot read
-        wav = subprocess.run(
-            ["ffmpeg", "-v", "error", "-i", resolved_path, "-f", "wav", "-acodec", "pcm_s16le", "-"],
-            check=True, capture_output=True,
-        ).stdout
-    if resample_hz:
-        wav = _resample_pcm16_wav(wav, resample_hz)
-    return "data:audio/wav;base64," + base64.b64encode(wav).decode("utf-8")
-
-
-def _resample_pcm16_wav(wav: bytes, rate_out: int) -> bytes:
-    """Mono 16-bit WAV at rate_out, converted as Sophon-Realtime's gateway does."""
-    import io
-    import wave
-
-    import numpy as np
-
-    with wave.open(io.BytesIO(wav)) as reader:
-        channels, rate = reader.getnchannels(), reader.getframerate()
-        raw = reader.readframes(reader.getnframes())
-    x = np.frombuffer(raw, "<i2").astype(np.float32) / 32768
-    if channels > 1:
-        x = x[: len(x) // channels * channels].reshape(-1, channels).mean(1)
-    if rate != rate_out and len(x):
-        x = np.interp(np.arange(0, len(x), rate / rate_out), np.arange(len(x)), x).astype(np.float32)
-    pcm = np.clip(np.round(x * 32768), -32768, 32767).astype("<i2").tobytes()
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as writer:
-        writer.setnchannels(1)
-        writer.setsampwidth(2)
-        writer.setframerate(rate_out)
-        writer.writeframes(pcm)
-    return buffer.getvalue()
-
-
 def _audio_data_url(audio_path: str, config: VllmAudioConfig) -> str:
     resolved = str(Path(audio_path).resolve())
-    if config.audio_pcm16:
-        return _encode_pcm16_data_url(resolved, config.audio_pcm16_rate)
     return _encode_audio_data_url(resolved, _detect_audio_mime(audio_path, config))
-
-
-def _last_exchanges(turns: list[dict], keep: int) -> list[dict]:
-    """The current user turns plus the last ``keep`` exchanges before them."""
-    end = len(turns)
-    while end and turns[end - 1]["role"] == "user":
-        end -= 1
-    starts = [i for i in range(end)
-              if turns[i]["role"] == "user" and (i == 0 or turns[i - 1]["role"] != "user")]
-    if len(starts) <= keep:
-        return turns
-    return turns[starts[-keep]:] if keep else turns[end:]
 
 
 def _build_few_shot_messages(
@@ -457,8 +378,6 @@ def _build_few_shot_messages(
             }
         )
     turns = list(metadata.get("few_shot_turns", []))
-    if config.max_history_turns is not None:
-        turns = _last_exchanges(turns, config.max_history_turns)
     for turn in turns:
         content = []
         audio_path = turn.get("audio_path")
@@ -585,8 +504,8 @@ def _extract_thinking(
 ) -> tuple[str, str | None]:
     """Extract and remove <think>...</think> blocks from model output.
 
-    Returns (cleaned_text, thinking_content). Handles three cases:
-      1. Well-formed `<think>…</think>` pairs (Qwen3-style thinking output).
+    Returns (cleaned_text, thinking_content). Handles four cases:
+      1. Well-formed `<think>…</think>` pairs.
       2. Orphan leading `</think>` (model skipped the opening tag — seen on
          fish-omni voice-in when thinking is partially suppressed).
       3. A prefixed `<think>` supplied by the chat template whose completion
@@ -598,7 +517,7 @@ def _extract_thinking(
          `<think>` that is never closed. Cut off by the token limit
          (``stopped`` false): everything from it on is reasoning. Ended by the
          model itself (``stopped``: finish_reason "stop"): the text after it is
-         the model's response, e.g. MiniCPM-o 4.5 writing `<think>` and then
+         the model's response, e.g. a model writing `<think>` and then
          only its answer, or `<think><think>A` — stray `<think>` tags dropped.
     One rule for both: an unclosed think block is reasoning only when the
     token limit cut it off.
@@ -611,7 +530,7 @@ def _extract_thinking(
     cleaned = _THINK_PATTERN.sub("", text)
     # No complete pair is left, so every leftover `</think>` comes before every leftover `<think>`.
     # Orphan closing tags (opening tag skipped, or a block closed twice): everything up to the LAST one is
-    # reasoning, as in scoring's strip_thinking; e.g. Sage writes `<think>…</think>\n\n</think>\n\n<think>\nC`.
+    # reasoning, as in scoring's strip_thinking; e.g. `<think>…</think>\n\n</think>\n\n<think>\nC`.
     if "</think>" in cleaned:
         head, _, cleaned = cleaned.rpartition("</think>")
         orphan = head.replace("</think>", "\n").strip()
@@ -640,10 +559,10 @@ def _parse_completion(
     """(answer, thinking, thinking_state) for one completion; also used to re-parse saved raw outputs.
 
     A reasoning parser already separates the two channels, so content is the visible answer even though it
-    contains no inline closing tag. Otherwise account for Fish/Qwen's assistant-prefix protocol (`<think>` is
+    contains no inline closing tag. Otherwise account for Fish's assistant-prefix protocol (`<think>` is
     rendered in the prompt and is absent from the returned completion) and for templates that leave `<think>` to
     the model. With thinking off the template prefills an empty think block, so a `<think>` in the completion is
-    the model opening one on its own (MiniCPM-o 4.5 / Venus / Sage do): same rules as a self-opened tag. One rule
+    the model opening one on its own (some models do): same rules as a self-opened tag. One rule
     everywhere: an unclosed think block is reasoning only when the token limit cut it off (finish_reason
     "length"); when the model ended it itself, what it wrote is its answer.
     """

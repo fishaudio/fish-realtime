@@ -9,7 +9,7 @@ import pytest
 from fish_realtime_eval import runner
 from fish_realtime_eval.config import client_section
 from fish_realtime_eval.items import Item
-from fish_realtime_eval.report import best_settings, bootstrap_ci, one_decimal
+from fish_realtime_eval.report import bootstrap_ci, one_decimal, tables
 from fish_realtime_eval.scoring.judges import BBA_PROTOCOL, JudgeCache, judge_config
 from fish_realtime_eval.scoring.official import extract_mmsu_choice, string_match
 from fish_realtime_eval.scoring.postprocess import postprocess
@@ -97,12 +97,14 @@ def test_report_rounding_and_ci():
     assert low < 50.0 < high and high - low < 20
 
 
-def test_best_setting_uses_the_six_bench_mean():
-    def entry(name, setting, scores):
-        return {"config": {"name": name, "table": "duplex", "setting": setting},
-                "benches": {b: {"mean": v} for b, v in scores.items()}}
-    settings = {"a": entry("M", "a", {"mmau": 80, "mmsu": 10}), "b": entry("M", "b", {"mmau": 50, "mmsu": 50})}
-    assert best_settings(settings, "duplex")[0]["setting"] == "b"
+def test_published_tables_without_runs():
+    out = tables({})
+    lines = out["markdown"].splitlines()
+    assert "| **Fish Audio Realtime1-Mini" in next(l for l in lines if "84.3 [83.3, 85.2]" in l)
+    assert any(l.startswith("| **Fish Audio Realtime1-Miniᴼ** | 99.4 | 49.1 | 64.9 | 56.1 | 74.9 | 51.1 |") for l in lines)
+    assert any(l.startswith("| AmphionLive-1.0-9Bᴼ (delegation) | 58.4 | 5.5 | 52.0 | 46.1 | 50.1 | 44.2 |") for l in lines)
+    assert "this package" not in out["markdown"].split("## Table 2")[1].split("\n\n")[1]
+    assert out["json"] == {"fish_thinker": None, "fish_realtime": None}
 
 
 def test_openai_chat_payload(tmp_path):
@@ -132,7 +134,7 @@ def test_thinker_config_payload_and_parse(tmp_path, monkeypatch):
     config = load_model_config(Path(__file__).parent.parent / "configs/offline/fish_thinker.yaml")
     client = client_section(config)
     assert client["api_url"] == "http://127.0.0.1:8000" and client["model"] == "fishaudio/realtime1-mini-thinker"
-    assert config["measured_fish_row"] and config["choice_headline"] == "judge" and not config["in_tables"]
+    assert config["measured_fish_row"] and config["choice_headline"] == "judge"
 
     wav = tmp_path / "a.wav"
     with wave.open(str(wav), "wb") as handle:
@@ -162,7 +164,7 @@ def test_report_shows_the_measured_thinker_row():
     def bench(mean, runs=3, ci=(70.0, 80.0)):
         return {"mean": mean, "runs": runs, "ci95": list(ci)}
     settings = {"fish_thinker": {"config": {"name": "Fish Audio Realtime1-Mini-Thinker", "table": "offline",
-                                            "setting": "fish_thinker", "in_tables": False, "measured_fish_row": True},
+                                            "setting": "fish_thinker", "measured_fish_row": True},
                                  "benches": {"mmau": bench(76.94), "mmsu": bench(83.0), "mmar": bench(72.0)}}}
     out = tables(settings)
     line = next(l for l in out["markdown"].splitlines() if "Realtime1-Mini-Thinker" in l and "this package" in l)

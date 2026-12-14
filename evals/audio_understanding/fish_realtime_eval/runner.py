@@ -3,9 +3,8 @@
 Layout: ``<out>/<setting>/<bench>/run<k>/predictions.jsonl``, one JSON record per answered request, appended as
 each finishes (a resumed run appends; the last record of a key is its answer). A rerun asks only the items without
 an answer: a request that ended in an infrastructure error is asked again, while model silence after every
-reminder ("no answer after N requests") and, in delegation mode, silence after the delegated result are final
-results, scored as empty answers. Which errors are final is the model config's ``final_errors`` regex (default: the
-reminder rule's "no answer after N requests" and a gateway's HTTP 422, its model-silence answer). A row that still
+reminder ("no answer after N requests") is a final result, scored as an empty answer. Which errors are final is
+the model config's ``final_errors`` regex (default in this module). A row that still
 fails after every retry is scored as a wrong answer.
 """
 

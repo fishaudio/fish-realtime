@@ -1,6 +1,6 @@
 """Join several audio clips into one WAV with silence between them.
 
-For backends that take a single audio stream (duplex gateways, realtime APIs)
+For backends that take a single audio stream (realtime APIs)
 on items that come with several clips. Every clip is decoded by ffmpeg (so mp3,
 FLAC-in-WAV and other containers decode the same way), converted to the
 highest sample rate and channel count among the clips (a mono clip is copied
