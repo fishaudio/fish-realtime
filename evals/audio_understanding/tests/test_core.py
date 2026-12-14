@@ -107,6 +107,11 @@ def test_published_tables_without_runs():
     assert out["json"] == {"fish_thinker": None, "fish_realtime": None}
 
 
+def test_results_doc_matches_report():
+    doc = (Path(__file__).resolve().parents[1] / "RESULTS.md").read_text()
+    assert tables({})["markdown"] in doc
+
+
 def test_openai_chat_payload(tmp_path):
     from fish_realtime_eval.clients.openai_chat import VllmAudioConfig, _build_payload
 

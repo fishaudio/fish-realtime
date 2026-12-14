@@ -7,7 +7,7 @@
 
 This package evaluates Fish Audio's models on audio understanding: the open
 [Realtime1-Mini-Thinker](https://huggingface.co/fishaudio/realtime1-mini-thinker) offline, and the hosted
-Realtime1-Mini API in full duplex. `report` prints our two tables:
+Realtime1-Mini API in full duplex. Our two tables are in [RESULTS.md](RESULTS.md):
 
 - **Table 1, offline.** The whole clip goes in and text comes out. Benchmarks: MMAU test-mini, MMSU, MMAR and Big Bench Audio (BBA).
 - **Table 2, full duplex.** Audio is streamed at real-time speed and the model decides when to answer. Benchmarks: BBA, Audio MultiChallenge (AudioMC), MMAU test-mini, MMAR, MMSU and MMAU-Pro.
@@ -60,6 +60,7 @@ The judges need `JUDGE_API_KEY` (OpenRouter); `JUDGE_BASE_URL` and `JUDGE_MODEL`
 
 ## The tables
 
+The published tables, with their notes, are in [RESULTS.md](RESULTS.md).
 `fish-rt-eval report --out results --markdown tables.md --json tables.json` prints both tables. With no runs under
 `results` it prints the published numbers; each Fish setting you run adds its own measured row.
 
@@ -161,6 +162,7 @@ now includes the Fish Audio Live 3 voice layer, so this measures a different sys
 | `fish_realtime_eval/data/` | Data download, build and verification |
 | `fish_realtime_eval/report.py` | The tables: published numbers and measured Fish rows |
 | `configs/` | Fish's two settings |
+| `RESULTS.md` | The published tables |
 | `tests/` | `pytest tests` |
 
 Third-party code, prompts and data are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
