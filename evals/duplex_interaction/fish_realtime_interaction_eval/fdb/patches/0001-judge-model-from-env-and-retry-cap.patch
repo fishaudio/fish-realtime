@@ -1,0 +1,36 @@
+Full-Duplex-Bench @35c6a95, v1_v1.5/evaluation: the two changes the published scores were computed with.
+- eval_behavior.py, eval_user_interruption.py: the judge model name is read from FDB_BEHAVIOR_JUDGE_MODEL /
+  FDB_UI_JUDGE_MODEL (defaults: the released names; gpt-4-turbo, the released v1.0 judge, is retired).
+- eval_behavior.py: give up after 10 failed judge calls (the released loop retries forever).
+
+--- a/v1_v1.5/evaluation/eval_behavior.py
++++ b/v1_v1.5/evaluation/eval_behavior.py
+@@ -51,7 +51,7 @@
+     seed = 1
+     while not finished:
+         try:
+-            MODEL_NAME = "gpt-4o-2024-08-06"
++            MODEL_NAME = os.getenv("FDB_BEHAVIOR_JUDGE_MODEL", "gpt-4o-2024-08-06")
+             messages = [
+                 {"role": "system", "content": system_msg},
+                 {"role": "user", "content": user_msg},
+@@ -72,6 +72,8 @@
+         except Exception as e:
+             print(f"Error: {e}. Retrying...")
+             seed += 1
++            if seed > 10:  # the released loop retries forever
++                raise RuntimeError(f"behavior judge failed 10 times: {e}")
+             # wait for a while before retrying
+             import time
+ 
+--- a/v1_v1.5/evaluation/eval_user_interruption.py
++++ b/v1_v1.5/evaluation/eval_user_interruption.py
+@@ -29,7 +29,7 @@
+ 
+ def eval_user_interruption(root_dir, client):
+ 
+-    MODEL_NAME = "gpt-4-turbo"
++    MODEL_NAME = os.getenv("FDB_UI_JUDGE_MODEL", "gpt-4-turbo")
+     seed = 0
+ 
+     system_msg = """

@@ -1,0 +1,13 @@
+# Sage-Interaction. Offline inference, 1-second units.
+name: Sage-Interaction
+part: A
+group: offline
+weights: open
+benches: [fdb_v1_0, fdb_v1_5]
+fdb:  # drivers/README.md
+  runner: offline
+  driver: minicpmo_duplex
+  python: ${SAGE_PYTHON}
+  args: [--model, sage, --ckpt-dir, "${SAGE_DIR}", --voice, "${MINICPMO45_DIR}/assets/HT_ref_audio.wav",
+         --sage-demo, "${SAGE_DEMO_DIR}"]
+  env: {HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1", OMP_NUM_THREADS: "4"}

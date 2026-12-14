@@ -1,0 +1,14 @@
+# DuplexCascade. Offline inference, a decision every 0.6 s on 80 ms streaming ASR.
+name: DuplexCascade
+part: A
+group: offline
+weights: open
+benches: [fdb_v1_0, fdb_v1_5]
+fdb:  # drivers/README.md
+  runner: offline
+  driver: duplexcascade
+  python: ${DUPLEXCASCADE_PYTHON}
+  args: [--model-dir, "${DUPLEXCASCADE_DIR}", --qwen-config, "${DUPLEXCASCADE_QWEN_CONFIG}",
+         --stt-dir, "${KYUTAI_STT_DIR}", --tts-dir, "${KYUTAI_TTS_DIR}", --voice-dir, "${KYUTAI_TTS_VOICES_DIR}",
+         --moshi-server-tts, "${MOSHI_SERVER_TTS}"]
+  env: {HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1", OMP_NUM_THREADS: "4"}

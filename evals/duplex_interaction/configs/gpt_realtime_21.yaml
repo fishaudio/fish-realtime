@@ -1,0 +1,20 @@
+# GPT-Realtime 2.1. OpenAI hosted API, default settings.
+name: GPT-Realtime 2.1
+part: B
+group: api
+weights: commercial
+benches: [fdb_v1_0, fdb_v1_5, cekura]
+fdb:
+  runner: realtime
+  provider: openai
+  url: wss://api.openai.com/v1/realtime
+  model: gpt-realtime-2.1
+  api_key: ${OPENAI_API_KEY}
+  in_rate: 24000
+  out_rate: 24000
+  chunk_ms: 20
+  concurrency: 8
+cekura:
+  provider: openai-realtime
+  model: gpt-realtime-2.1
+  api_key: ${OPENAI_API_KEY}

@@ -1,0 +1,11 @@
+# Moshika-RL. Offline inference, 80 ms frames.
+name: Moshika-RL
+part: A
+group: offline
+weights: open
+benches: [fdb_v1_0, fdb_v1_5]
+fdb:  # drivers/README.md
+  runner: offline
+  driver: moshika
+  python: ${MOSHI_PYTHON}
+  args: [--ckpt-dir, "${MOSHIKA_RL_DIR}"]
