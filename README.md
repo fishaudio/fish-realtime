@@ -10,7 +10,10 @@
   <img alt="Hugging Face ATD" src="https://img.shields.io/badge/🤗%20Hugging%20Face-ATD-yellow?style=flat-square"/>
 </a>
 <a target="_blank" href="docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf">
-  <img alt="Technical Report" src="https://img.shields.io/badge/Paper-Technical_Report-b31b1b?style=flat-square"/>
+  <img alt="Realtime1-Mini Technical Report" src="https://img.shields.io/badge/Paper-Realtime1--Mini-b31b1b?style=flat-square"/>
+</a>
+<a target="_blank" href="docs/Fish_Audio_ATD_Technical_Report.pdf">
+  <img alt="ATD Technical Report" src="https://img.shields.io/badge/Paper-ATD-b31b1b?style=flat-square"/>
 </a>
 <a target="_blank" href="https://fish.ai">
   <img alt="Live Demo" src="https://img.shields.io/badge/Demo-fish.ai-1f7a8c?style=flat-square"/>
@@ -38,7 +41,7 @@ Try our hosted real-time voice agents at **[fish.ai](https://fish.ai)** / **[fis
 | Model | Role | Size | Weights | Technical Report |
 | --- | --- | --- | --- | --- |
 | **Realtime1-Mini** | Speech-in, text-out reasoning & tool calling | 35B-A3B (3B active) + causal encoder | [Hugging Face Collection](https://huggingface.co/collections/fishaudio/fish-audio-realtime1-mini) | [PDF](docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf) |
-| **Realtime1-Mini-ATD** | Multilingual streaming turn detection (320 ms) | 4B backbone + 0.6B causal encoder | [Hugging Face](https://huggingface.co/fishaudio/realtime1-mini-atd) | *Coming soon* |
+| **Realtime1-Mini-ATD** | Multilingual streaming turn detection (320 ms) | 4B backbone + 0.6B causal encoder | [Hugging Face](https://huggingface.co/fishaudio/realtime1-mini-atd) | [PDF](docs/Fish_Audio_ATD_Technical_Report.pdf) |
 
 ---
 
@@ -50,7 +53,7 @@ Our first open-weight real-time voice-agent series, built around a causal stream
 - **Full-duplex turn control (`Fish Audio ATD`)**: Detects `eager end of turn`, `resumed`, `end of turn`, `backchannel`, `turn taken`, and `third party` background sounds every 320 ms without a VAD.
 - **Low-latency serving**: Persistent GPU session caching across both models (SGLang with 3-token MTP speculative decoding for Thinker; dynamic FP8 KV caching + CUDA graphs for ATD).
 
-Read the [Realtime1-Mini Technical Report](docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf) for full architecture, training, and evaluation details.
+Read the [Realtime1-Mini Technical Report](docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf) and the [ATD Technical Report](docs/Fish_Audio_ATD_Technical_Report.pdf) for full architecture, training, and evaluation details.
 
 ### Inference & Serving
 
