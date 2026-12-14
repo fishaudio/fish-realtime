@@ -11,6 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import patches  # noqa: E402
 import score  # noqa: E402
+import tau_voice  # noqa: E402
 
 
 @pytest.mark.parametrize("review_url, review_key, expected", [
@@ -57,3 +58,15 @@ def test_answer_times_show_an_agent_that_cannot_keep_up():
     assert score.answer_times(call(38)) == pytest.approx([5.0, 1.0])   # later still, into what the caller says next
     assert score.answer_times(call(44)) == pytest.approx([5.0])        # ... and at its very end: not an answer to that
     assert score.answer_times({"ticks": None}) == []
+
+
+def test_an_error_inside_the_benchmark_does_not_stop_the_run(capsys):
+    tries = []
+
+    def run():
+        tries.append(1)
+        if len(tries) < 3:
+            raise ValueError("All chunks must be either audio or non-audio")
+    tau_voice.insist(run, "retail")
+    assert len(tries) == 3 and "attempt 2 of 3" in capsys.readouterr().err
+    tau_voice.insist(lambda: 1 / 0, "retail")                        # it never gets better: on to the next domain

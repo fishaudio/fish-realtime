@@ -44,7 +44,8 @@ CUDA_VISIBLE_DEVICES=1 python -m atd_server.server --model fishaudio/realtime1-m
 
 # 2. the agent model, with vLLM-Omni (see below)
 CUDA_VISIBLE_DEVICES=0 vllm serve fishaudio/realtime1-mini-thinker --omni --deploy-config fish_omni_thinker.yaml \
-  --port 8000 --stage-init-timeout 1200 --init-timeout 1500
+  --port 8000 --stage-init-timeout 1200 --init-timeout 1500 \
+  --enable-prefix-caching --speculative-config '{"method": "mtp", "num_speculative_tokens": 3}'
 
 # 3. speech, with SGLang-Omni: from a clone of https://github.com/sgl-project/sglang-omni, installed as its documentation says,
 #    and with: uv pip install "descript-audiotools==0.7.2" "descript-audio-codec==1.0.0"
@@ -82,6 +83,8 @@ Only the model is taken from vLLM-Omni; the full-duplex part is this server. Goo
 
 - `fish_omni_thinker.yaml`, the configuration for the model on its own, comes with vLLM-Omni. Every turn of the caller is an
   audio clip of its own, so a server of another kind has to allow many clips in one request (`--limit-mm-per-prompt` in vLLM).
+- Prefix caching and the speculative decoding (the model's own multi-token prediction) only make it faster: with 12 requests at
+  once the first word came after 0.40 s instead of 0.99 s on a B200, and the answers were as good as without them.
 - No `--reasoning-parser` or `--tool-call-parser` is needed: `fish_duplex` reads the thinking and the tool calls from the model's
   text.
 - The first start compiles GPU kernels, which needs a CUDA toolkit (`CUDA_HOME`) and ten minutes or more, hence the timeouts;

@@ -81,9 +81,9 @@ scores meant nothing.
 
 ## Reading the scores
 
-- **What differs from an official run:** the callers' voices. And in 1.0 the simulated caller reads what the agent says from the
-  agent's own transcript, as tau2-bench does by default; Artificial Analysis had the caller listen to the agent's voice through
-  a speech recognizer, so its archived 1.0 scores follow another protocol.
+- **What differs from an official run:** the callers' voices. In both versions the simulated caller follows the call through the
+  agent's own output transcript, as in the runs of [Artificial Analysis](https://artificialanalysis.ai/methodology/speech-to-speech-benchmarking),
+  which takes the mean of three trials.
 - **One trial is noisy.** With 50 tasks in a domain, two runs of the same agent easily differ by 5 to 10 points in that domain.
   Compare agents on the same tasks, with several trials.
 - **Not comparable with leaderboards.** The callers speak with other voices than in the official runs. Compare runs that were
