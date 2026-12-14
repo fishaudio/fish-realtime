@@ -1,4 +1,5 @@
-# Fish Audio Realtime1-Mini: the hosted real-time API with default settings (semantic turn detection, default instructions). Needs FISH_API_KEY.
+# Fish Audio Realtime1-Mini: the hosted real-time API with default settings (semantic turn detection, default instructions).
+# The hosted system runs Realtime1-Mini with the full-duplex Fish Audio Live 3 voice layer (turn detection every 160 ms). Needs FISH_API_KEY.
 name: Fish Audio Realtime1-Mini
 setting: fish_realtime
 table: duplex

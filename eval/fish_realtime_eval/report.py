@@ -61,15 +61,16 @@ DUPLEX_NOTES = [
     "speed and the model decides when to answer; text questions follow the audio (spoken by TTS for audio-only "
     "models). Each model shows its best setting, chosen by the mean over the six benchmarks.",
     "Input granularity: MiniCPM-o 4.5, Sage-Interaction and Realtime-Venus-Audio take audio in 1-second units and "
-    "decide to listen or speak once per unit; Fish Audio Realtime1-Mini's turn detector decides every 320 ms; "
+    "decide to listen or speak once per unit; the hosted Fish Audio API's turn detector ticks every 160 ms; "
     "PersonaPlex 7B, PersonaPlex-RL, Moshika-RL and VoiceChat 11B run on 80 ms frames.",
     "(delegation): the model's official delegation mode; the voice model hands hard questions to a backend LLM "
     "(DeepSeek V4.1 Flash) and speaks the answer.",
     "BBA: LLM judge on the reply transcript. AudioMC: Audio MultiChallenge APR, DeepSeek V4.1 Flash judge with the "
     "official rubric prompts. MMAU, MMAR, MMSU: accuracy after extracting the final choice. MMAU-Pro: released "
     "official scorer.",
-    "Fish Audio Realtime1-Mini: the hosted real-time API with default settings (server turn detection, default "
-    "instructions).",
+    "Fish Audio Realtime1-Mini: the hosted real-time API (api.fish.audio, model realtime-1-mini) with default settings "
+    "(server turn detection, default instructions). The hosted system runs Realtime1-Mini with the full-duplex Fish "
+    "Audio Live 3 voice layer; its turn detector ticks every 160 ms and is not the open-weight 320 ms ATD.",
     "PersonaPlex 7B, PersonaPlex-RL, Moshika-RL: an extra rule reads spoken option answers for MMAU, MMAR and MMSU. "
     "VoiceChat 11B: MMAU-Pro open questions add \"Answer the question in one short sentence.\"",
 ]
