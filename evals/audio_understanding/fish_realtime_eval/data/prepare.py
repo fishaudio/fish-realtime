@@ -17,7 +17,7 @@ from .builders import BUILDERS
 
 log = logging.getLogger(__name__)
 
-# bench name -> directory under data_dir (eval/DATA_CONTRACT.md)
+# bench name -> directory under data_dir (DATA_CONTRACT.md at the suite root)
 DIRS: Dict[str, str] = {
     "mmau": "MMAU",
     "mmsu": "MMSU",
