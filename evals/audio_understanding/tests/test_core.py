@@ -1,12 +1,13 @@
 """Minimal checks of the parts that decide the numbers: parsing, the resume rule, the judge cache key, the report."""
 
 import json
+import re
 import wave
 from pathlib import Path
 
 import pytest
 
-from fish_realtime_eval import runner
+from fish_realtime_eval import charts, runner
 from fish_realtime_eval.config import client_section
 from fish_realtime_eval.items import Item
 from fish_realtime_eval.report import bootstrap_ci, one_decimal, tables
@@ -108,8 +109,11 @@ def test_published_tables_without_runs():
 
 
 def test_results_doc_matches_report():
-    doc = (Path(__file__).resolve().parents[1] / "RESULTS.md").read_text()
+    root = Path(__file__).resolve().parents[1]
+    doc = re.sub(r"!\[[^\]]*\]\(([^)]*)\)\n\n", "", (root / "RESULTS.md").read_text())
     assert tables({})["markdown"] in doc
+    for name, svg in charts.render().items():
+        assert (root / "figures" / name).read_text() == svg, f"rerun: python -m fish_realtime_eval.charts figures ({name})"
 
 
 def test_openai_chat_payload(tmp_path):

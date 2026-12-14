@@ -162,7 +162,7 @@ now includes the Fish Audio Live 3 voice layer, so this measures a different sys
 | `fish_realtime_eval/data/` | Data download, build and verification |
 | `fish_realtime_eval/report.py` | The tables: published numbers and measured Fish rows |
 | `configs/` | Fish's two settings |
-| `RESULTS.md` | The published tables |
+| `RESULTS.md`, `figures/` | The published tables and their charts (`fish_realtime_eval/charts.py`) |
 | `tests/` | `pytest tests` |
 
 Third-party code, prompts and data are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
