@@ -26,8 +26,8 @@ Items live in `<subset>/<id>/`. A few subset-level files from the releases are k
 
 Results go to `<out>/<setting>/`, where `<setting>` is the config's file name. `run` copies the config to
 `<out>/<setting>/config.yaml` and writes `<out>/<setting>/config.resolved.json`: the config's `fdb` and `cekura`
-sections as the run used them, with environment variables expanded and relative paths of offline drivers made
-absolute, and without any entry whose name contains `key`, `token` or `secret`. A later run stops if either file
+sections as the run used them, with environment variables expanded, and without any entry whose name contains `key`,
+`token` or `secret`. A later run stops if either file
 differs from what it would write, and names the setting that changed. A section the first run did not use (for
 example `cekura` after an FDB-only run) is added when a later run first uses it.
 
@@ -38,7 +38,7 @@ plus:
 | File | Written by | Content |
 |---|---|---|
 | `output.wav` | `run` | The model's speech on the input's timeline, mono. v1.5 items also get `clean_output.wav` from `clean_input.wav`. |
-| `infer_meta.json` | `run` (real-time rows) | Session settings echoed by the server, events, interruptions, errors. v1.5 items also get `clean_infer_meta.json` for the `clean_input.wav` session. A v1.5 item where either session's reply failed on the server side (for example quota) is left out of the v1.5 numbers. |
+| `infer_meta.json` | `run` | Session settings echoed by the server, events, interruptions, errors. v1.5 items also get `clean_infer_meta.json` for the `clean_input.wav` session. A v1.5 item where either session's reply failed on the server side (for example quota) is left out of the v1.5 numbers. |
 | `output.json` | `score` | Parakeet word timestamps (`clean_output.json` for v1.5) |
 | `rating.json` | `score` | v1.0 interruption: the judge's verdict, kept as the cache for `--cache-only` |
 | `content_tag.json`, `latency_intervals.json`, `general_split.json` | `score` | v1.5: the behaviour judge's label, the overlap timing, speech features |
@@ -51,3 +51,6 @@ is scored.
 **Cekura.** `<out>/<setting>/cekura/t1/` is the harness's own run directory (`run.json`, `events.jsonl`,
 `predictions-tb_public.json`, `report.json`, `artifacts/`). `score` reads the scorecard in `report.json` and writes
 `<out>/<setting>/cekura/scores.json` (`{"t1": {...}}`).
+
+**Report.** `report --out <out>` reads `<out>/<setting>/config.yaml`, `fdb/scores.json` and `cekura/scores.json` of
+every setting. A setting whose `config.yaml` is not a config of this package is skipped with a warning.

@@ -1,0 +1,23 @@
+# Fish Audio Realtime1-Mini, open weights, on a server you run: Realtime1-Mini-ATD (320 ms turn detection) and
+# Realtime1-Mini-Thinker in a cascade with a streaming TTS, speaking the same real-time WebSocket protocol as the
+# hosted API (README, "Open weights"). FISH_OPEN_URL is required, e.g. ws://127.0.0.1:8080/v1/realtime.
+# The report prints this run's rows after the "Fish Audio ATD (320 ms) cascade" rows of Part A, which are quoted from
+# the ATD technical report (our serving stack, so your numbers will differ).
+name: Fish Audio ATD (320 ms) cascade
+part: A
+benches: [fdb_v1_0, fdb_v1_5, cekura]
+# No session_cap: a local server is not bound by the hosted API's limit.
+fdb:
+  provider: fish
+  url: ${FISH_OPEN_URL}
+  model: ${FISH_OPEN_MODEL:-realtime1-mini}
+  in_rate: 24000
+  out_rate: 24000
+  chunk_ms: 20
+  concurrency: 4
+  # If your server needs extra session fields, they are merged into the session of session.update, e.g.
+  # session_extra: {fish: {language: en, clock: wall}}
+cekura:
+  provider: fish-local
+  model: ${FISH_OPEN_MODEL:-realtime1-mini}
+  url: ${FISH_OPEN_URL}

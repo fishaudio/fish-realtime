@@ -9,7 +9,7 @@ import re
 import pytest
 
 from fish_realtime_interaction_eval.cekura import PATCH
-from fish_realtime_interaction_eval.cekura.run import _finished, dataset_dir, end_of_turn_ids
+from fish_realtime_interaction_eval.cekura.run import KEY_ENV, _finished, dataset_dir, end_of_turn_ids
 from fish_realtime_interaction_eval.cekura.score import score_cekura, t1_scores
 
 REPORT = {
@@ -62,12 +62,24 @@ def test_dataset_discovery_and_resume(tmp_path):
 def test_patch_scope():
     text = PATCH.read_text()
     files = re.findall(r"^diff --git a/(\S+) ", text, flags=re.M)
-    assert files == ["service/adapters/fish_online.py", "service/adapters/moss_live.py",
-                     "service/adapters/sophon_local.py", "service/registry.py",
+    assert files == ["service/adapters/fish_local.py", "service/adapters/fish_online.py", "service/registry.py",
                      "turn-taking-bench/src/turn_taking_bench/s2s/__init__.py"]
     added = "\n".join(line for line in text.splitlines() if line.startswith("+"))
-    assert sorted(re.findall(r'^\+\s+"([a-z0-9-]+)": ProviderEntry\(', text, flags=re.M)) == \
-        ["fish-online", "moss-live", "sophon-local"]
-    assert sorted(re.findall(r'^\+\s+"([a-z0-9-]+)",$', text, flags=re.M)) == ["fish-online", "moss-live", "sophon-local"]
+    registered = sorted(re.findall(r'^\+\s+"([a-z0-9-]+)": ProviderEntry\(', text, flags=re.M))
+    assert registered == ["fish-local", "fish-online"] == sorted(KEY_ENV)
+    assert sorted(re.findall(r'^\+\s+"([a-z0-9-]+)",$', text, flags=re.M)) == ["fish-local", "fish-online"]
     assert not re.search("[\\u4e00-\\u9fff]", text)  # English only
     assert "ProviderEntry(" in added
+    removed = [line for line in text.splitlines() if line.startswith("-") and not line.startswith("---")]
+    assert not removed  # the patch only adds
+
+
+def test_fish_local_adapter():
+    """fish-local is fish-online with the URL taken from FISH_OPEN_URL; registered under the key run.py hands over."""
+    text = PATCH.read_text()
+    assert "+class FishLocalAdapter(FishOnlineAdapter):" in text
+    assert '+            raise AdapterError("fish-local: set FISH_OPEN_URL' in text
+    assert '+        url = os.environ.get("FISH_OPEN_URL", "").strip()' in text
+    entry = re.search(r'^\+    "fish-local": ProviderEntry\((.*?)^\+    \),', text, flags=re.M | re.S).group(1)
+    assert "adapter=FishLocalAdapter" in entry and f'credential_env="{KEY_ENV["fish-local"]}"' in entry
+    assert "+from service.adapters.fish_local import FishLocalAdapter" in text

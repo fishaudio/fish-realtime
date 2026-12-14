@@ -14,13 +14,13 @@ from fish_realtime_interaction_eval.clients.timeline import Timeline
 class SessionSettings:
     """What one session needs to know. ``url`` is opened as ``{url}?model={model}``."""
 
-    provider: str  # openai | higgs | fish | moss | sophon
+    provider: str  # fish
     url: str
     model: str
     in_rate: int  # PCM16 rate sent to the API
     out_rate: int  # PCM16 rate the API sends back
     chunk_ms: int = 20  # input chunk length, sent on a wall clock
-    reasoning: Optional[str] = None  # Higgs only: "on" | "off"
+    session_extra: Optional[Dict[str, Any]] = None  # merged into the session of session.update (FishProvider)
 
 
 class SessionError(RuntimeError):
@@ -42,8 +42,6 @@ BUSY_MARKERS = ("concurrency", "rate limit", "rate_limit", "capacity", "busy", "
 
 class Provider:
     """One live session. Subclasses implement configure(), send_audio() and handle()."""
-
-    binary_audio = False
 
     def __init__(self, ws: Any, settings: SessionSettings, tl: Timeline) -> None:
         self.ws = ws

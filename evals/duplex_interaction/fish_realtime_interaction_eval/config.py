@@ -1,12 +1,12 @@
-"""Model configs: one YAML file per table row under ``configs/``.
+"""Model configs: one YAML file per form of Fish Audio under ``configs/``.
 
-    name: GPT-Realtime 2.1           # the row's name in the tables
-    part: A | B                      # A: the open 320 ms Fish Audio ATD and the open models it is compared with;
-                                     # B: hosted real-time APIs, including Fish Audio's hosted Realtime API
-    group: api | self_hosted | offline   # how the model is run; rows are compared only within a group
-    weights: open | commercial       # the O / C mark
+    name: Fish Audio Realtime API    # the row's name in the tables ("(this package)" is appended)
+    part: A | B                      # A: the open weights (printed after the published ATD cascade row);
+                                     # B: the hosted Realtime API (printed after the published API row)
     benches: [fdb_v1_0, fdb_v1_5, cekura]
-    fdb: {runner: realtime | offline, ...}   # how Full-Duplex-Bench audio reaches the model
+    session_cap: 10                  # optional: at most this many sessions at once, over every FDB and Cekura
+                                     # process on the machine (the hosted API's limit; a local server has none)
+    fdb: {provider: fish, ...}       # how Full-Duplex-Bench audio reaches the model (fdb/realtime.py)
     cekura: {...}                    # Cekura turn-taking-bench provider settings (absent: not run on Cekura)
 
 Strings may reference the environment as ``${VAR}`` or ``${VAR:-default}``. An unset variable without a default is an
@@ -14,8 +14,8 @@ error only when the value is used (``score --cache-only`` and ``report`` never n
 
 ``run`` keeps two records in ``<out>/<setting>/``: ``config.yaml``, the file as given, and ``config.resolved.json``,
 the ``fdb`` / ``cekura`` sections it ran with, environment expanded and every entry whose name contains "key", "token"
-or "secret" left out. A later run (a resume) stops if either differs, e.g. when ``SOPHON_URL`` or a weight directory
-now points elsewhere.
+or "secret" left out. A later run (a resume) stops if either differs, e.g. when ``FISH_OPEN_URL`` now points
+elsewhere.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ BENCHES = ("fdb_v1_0", "fdb_v1_5", "cekura")
 _ENV = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 RESOLVED = "config.resolved.json"
 _SECRET = re.compile("key|token|secret", re.IGNORECASE)
+_KEYS = {"name", "part", "benches", "session_cap", "fdb", "cekura"}
 
 
 class MissingEnv(KeyError):
@@ -59,14 +60,22 @@ def expand(value: Any) -> Any:
 def load_model_config(path) -> Dict[str, Any]:
     """Read a config without expanding the environment (callers expand the section they use)."""
     config = yaml.safe_load(Path(path).read_text())
-    for key in ("name", "part", "group", "weights", "benches"):
+    if not isinstance(config, dict):
+        raise ValueError(f"{path}: not a model config")
+    for key in ("name", "part", "benches"):
         if key not in config:
             raise ValueError(f"{path}: missing '{key}'")
-    if config["part"] not in ("A", "B") or config["group"] not in ("api", "self_hosted", "offline"):
-        raise ValueError(f"{path}: bad part/group")
+    unknown_keys = sorted(set(config) - _KEYS, key=str)
+    if unknown_keys:
+        raise ValueError(f"{path}: unknown key(s) {unknown_keys}")
+    if config["part"] not in ("A", "B"):
+        raise ValueError(f"{path}: part must be A or B")
     unknown = set(config["benches"]) - set(BENCHES)
     if unknown:
         raise ValueError(f"{path}: unknown benches {sorted(unknown)}")
+    cap = config.get("session_cap")
+    if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 1):
+        raise ValueError(f"{path}: session_cap must be a positive integer")
     return config
 
 

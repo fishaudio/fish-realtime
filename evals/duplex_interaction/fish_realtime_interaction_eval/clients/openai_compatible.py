@@ -1,7 +1,7 @@
-"""Clients that speak the OpenAI GA Realtime protocol: OpenAI itself, Higgs Realtime, Fish Audio's Realtime API and
-the Sophon-Realtime v2 gateway.
+"""The client of Fish Audio's real-time protocol (OpenAI GA Realtime events), spoken by the hosted Realtime API and by
+a server you run on the open weights.
 
-Every session keeps the API's own server-side turn detection: the model decides when to speak and the server decides
+Every session keeps the server's own turn detection: the model decides when to speak and the server decides
 when the user interrupts it. The client never commits turns, never asks for a response and never cancels one. On
 ``input_audio_buffer.speech_started`` (the server's barge-in) every queued sample of the in-flight reply that lies
 after "now" is erased from the recording.
@@ -12,13 +12,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fish_realtime_interaction_eval.clients.base import FatalRunError, Provider
 
 
 class OpenAICompatible(Provider):
-    """OpenAI GA Realtime events (OpenAI, Higgs Realtime, Fish Audio, and the subset the Sophon gateway speaks)."""
+    """OpenAI GA Realtime events: audio deltas, barge-in, reply lifecycle, session acks and errors."""
 
     send_truncate = True
 
@@ -74,10 +74,8 @@ class OpenAICompatible(Provider):
             self.ev("speech_stopped", audio_end_ms=e.get("audio_end_ms"))
         elif t == "response.created":
             rid = (e.get("response") or {}).get("id")
-            # Higgs reuses a reply id after a barge-in: a new response.created with an id marked dead is a new reply,
-            # so its audio plays. In our Higgs runs (545 reuses) the server sent no audio between the barge-in and the
-            # new response.created and one response.done per id at the end, so no late audio of the cut reply can slip
-            # in. Ids of the other APIs are never reused, so this line does nothing for them.
+            # A server may reuse a reply id after a barge-in: a new response.created starts a new reply, so its audio
+            # plays even if the id was marked dead.
             self.dead.discard(rid)
             self.active.add(rid)
             self.responses[rid] = {"created_t": round(self.tl.now_s(), 3)}
@@ -121,41 +119,21 @@ class OpenAICompatible(Provider):
                 "truncates_sent": self.truncates, "usage": self.usage}
 
 
-class OpenAIProvider(OpenAICompatible):
-    """OpenAI GA Realtime. Like FDB's official gpt-realtime client only the voice is set; turn detection,
-    instructions etc. stay at the API defaults (server VAD). Audio is 24 kHz PCM16 both ways."""
-
-    async def configure(self) -> None:
-        await self.expect("session.created")  # OpenAI sends it right after the handshake
-        await self.send_json({"type": "session.update", "session": {"type": "realtime", "audio": {"output": {"voice": "alloy"}}}})
-        await self.expect("session.updated")
-
-
-class HiggsProvider(OpenAICompatible):
-    """Higgs Realtime: audio formats, server VAD at its default threshold and silence, and the reasoning switch."""
-
-    async def configure(self) -> None:
-        s = self.settings
-        session: Dict[str, Any] = {
-            "type": "realtime", "model": s.model, "output_modalities": ["audio"],
-            "reasoning": {"effort": s.reasoning},
-            "audio": {"input": {"format": {"type": "audio/pcm", "rate": s.in_rate},
-                                "turn_detection": {"type": "server_vad"}},  # default threshold/silence
-                      "output": {"format": {"type": "audio/pcm", "rate": s.out_rate}}},
-        }
-        await self.send_json({"type": "session.update", "session": session})
-        ev = await self.expect("session.created")  # Higgs acks the first update with session.created
-        got = ((ev.get("session") or {}).get("reasoning") or {}).get("effort")
-        if got != s.reasoning:
-            raise FatalRunError(f"Higgs session reports reasoning {got!r}, asked for {s.reasoning!r}")
+def merge(base: Dict[str, Any], extra: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """base with extra merged in: nested dicts are merged, any other value of extra replaces base's."""
+    out = dict(base)
+    for k, v in (extra or {}).items():
+        out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
 
 
 class FishProvider(OpenAICompatible):
-    """Fish Audio Realtime API (Realtime1-Mini). Sends session.created on connect. Like the GPT-Realtime runs, only the
-    audio formats are set; voice, instructions and turn detection stay at the API defaults (semantic_vad, eagerness
-    auto, interrupt_response true). conversation.item.truncate has no effect there (the server cuts an interrupted
-    reply by its own playback schedule), so it is not sent. Audio deltas arrive ~0.1 s before the server's playback
-    slot; like every API run, output is placed at arrival time."""
+    """Fish Audio Realtime1-Mini: the hosted Realtime API or a server on the open weights. The server sends
+    session.created on connect. Only the audio formats are set, plus ``session_extra`` if the config gives one;
+    voice, instructions and turn detection stay at the server defaults (on the hosted API: semantic_vad, eagerness
+    auto, interrupt_response true). conversation.item.truncate has no effect on the hosted API (the server cuts an
+    interrupted reply by its own playback schedule), so it is not sent. Audio deltas arrive ~0.1 s before the
+    server's playback slot; output is placed at arrival time."""
 
     send_truncate = False
 
@@ -165,6 +143,7 @@ class FishProvider(OpenAICompatible):
         session: Dict[str, Any] = {"type": "realtime",
                                    "audio": {"input": {"format": {"type": "audio/pcm", "rate": s.in_rate}},
                                              "output": {"format": {"type": "audio/pcm", "rate": s.out_rate}}}}
+        session = merge(session, s.session_extra)
         await self.send_json({"type": "session.update", "session": session})
         ev = await self.expect("session.updated")
         audio = (ev.get("session") or {}).get("audio") or {}
@@ -172,20 +151,3 @@ class FishProvider(OpenAICompatible):
         got_out = ((audio.get("output") or {}).get("format") or {}).get("rate")
         if (got_in, got_out) != (s.in_rate, s.out_rate):
             raise FatalRunError(f"Fish session reports rates in={got_in} out={got_out}, asked {s.in_rate}/{s.out_rate}")
-
-
-class SophonProvider(OpenAICompatible):
-    """Sophon-Realtime v2 gateway (the model package's own server): 16 kHz PCM16 in, 24 kHz out, the gateway's own
-    full-duplex turn-taking (energy VAD plus the model's turn judge). Like the package's client example, the session
-    only sets extra_body.language = "en" (system prompt, voice and VAD stay at the gateway defaults). It sends
-    session.created on connect (possibly before we listen, so it is not awaited), answers session.update with
-    session.updated, has no conversation.item.truncate (the gateway keeps its own record of what was said), and its
-    audio deltas carry response_id only. Every speech_started (the gateway also cancels a playing reply then) drops
-    the queued audio, as for OpenAI and Higgs."""
-
-    send_truncate = False
-
-    async def configure(self) -> None:
-        session: Dict[str, Any] = {"extra_body": {"language": "en"}}
-        await self.send_json({"type": "session.update", "session": session})
-        await self.expect("session.updated")
