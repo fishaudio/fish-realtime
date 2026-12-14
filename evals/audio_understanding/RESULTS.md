@@ -11,7 +11,7 @@ charts; `tests/test_core.py` checks that this file and the charts match the numb
 
 ## Table 1. Offline audio understanding (whole clip in, text out; no turn detection)
 
-![Table 1 as bar charts](figures/table1.svg)
+![Table 1 as bar charts](figures/table1-307c70c9.svg)
 
 | Model | BBA ↑ | AudioMC ↑ | MMAU test-mini ↑ | MMAR ↑ | MMSU ↑ | MMAU-Pro ↑ | Source |
 |---|---|---|---|---|---|---|---|
@@ -43,11 +43,11 @@ Ours (evaluated): our own runs, one per model, with the same data, prompts and s
 
 ## Table 2. Full-duplex voice agents (audio streamed at real-time speed)
 
-![Table 2 as bar charts](figures/table2.svg)
+![Table 2 as bar charts](figures/table2-d5e0d0c9.svg)
 
 | Model | BBA ↑ | AudioMC ↑ | MMAU test-mini ↑ | MMAR ↑ | MMSU ↑ | MMAU-Pro ↑ |
 |---|---|---|---|---|---|---|
-| **Fish Audio Realtime1-Miniᴼ** | 99.4 | 49.1 | 64.9 | 56.1 | 74.9 | 51.1 |
+| **Fish Audio Realtime1-Miniᶜ** | 99.4 | 49.1 | 64.9 | 56.1 | 74.9 | 51.1 |
 | Sophon v2ᴼ | 96.8 | 14.4 | 60.4 | 53.2 | 76.3 | 48.6 |
 | Higgs Realtime 1.5ᶜ | 84.1 | 22.3 | 63.1 | 54.3 | 58.1 | 52.8 |
 | MiniCPM-o 4.5ᴼ | 62.9 | 12.6 | 73.5 | 61.9 | 59.0 | 56.5 |

@@ -6,6 +6,7 @@ grey bars with Fish in green. The output is deterministic; ``tests/test_core.py`
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sys
 from html import escape
@@ -167,13 +168,20 @@ def duplex_chart() -> str:
 
 
 def render() -> Dict[str, str]:
-    return {"table1.svg": offline_chart(), "table2.svg": duplex_chart()}
+    """{file name: svg}. Each name ends in a hash of its content, so a changed chart gets a new URL: GitHub serves
+    repository images with a five-minute cache, and an unchanged URL would keep showing the old chart."""
+    charts = (("table1", offline_chart()), ("table2", duplex_chart()))
+    return {f"{stem}-{hashlib.sha256(svg.encode()).hexdigest()[:8]}.svg": svg for stem, svg in charts}
 
 
 def main(argv=None) -> None:
     out = Path((argv or sys.argv[1:] or ["figures"])[0])
     out.mkdir(parents=True, exist_ok=True)
-    for name, svg in render().items():
+    charts = render()
+    for old in out.glob("table[12]*.svg"):  # earlier versions; RESULTS.md must link the new names
+        if old.name not in charts:
+            old.unlink()
+    for name, svg in charts.items():
         (out / name).write_text(svg)
         print(out / name)
 

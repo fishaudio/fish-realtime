@@ -13,7 +13,7 @@
 <text x="454.4" y="406" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">75</text>
 <line x1="508.0" y1="122" x2="508.0" y2="390" stroke="#e6e6e6" stroke-width="1"/>
 <text x="508.0" y="406" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">100</text>
-<text x="285.8" y="141" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="285.8" y="141" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan></text>
 <path d="M293.8,130.0 L502.7,130.0 Q506.7,130.0 506.7,134.0 L506.7,140.0 Q506.7,144.0 502.7,144.0 L293.8,144.0 Z" fill="#008a17"/>
 <text x="512.7" y="141" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">99.4</text>
 <text x="285.8" y="163" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Sophon v2<tspan dy="-4.8" font-size="8.4">O</tspan></text>
@@ -60,7 +60,7 @@
 <text x="1054.5" y="406" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">75</text>
 <line x1="1108.0" y1="122" x2="1108.0" y2="390" stroke="#e6e6e6" stroke-width="1"/>
 <text x="1108.0" y="406" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">100</text>
-<text x="885.8" y="141" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="885.8" y="141" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan></text>
 <path d="M893.8,130.0 L995.0,130.0 Q999.0,130.0 999.0,134.0 L999.0,140.0 Q999.0,144.0 995.0,144.0 L893.8,144.0 Z" fill="#008a17"/>
 <text x="1005.0" y="141" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">49.1</text>
 <text x="885.8" y="163" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MOSS-Live-1.1<tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> (delegation)</tspan></text>
@@ -116,7 +116,7 @@
 <text x="285.8" y="529" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Realtime-Venus-Audio<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> (delegation)</tspan></text>
 <path d="M293.8,518.0 L442.5,518.0 Q446.5,518.0 446.5,522.0 L446.5,528.0 Q446.5,532.0 442.5,532.0 L293.8,532.0 Z" fill="#7a8699"/>
 <text x="452.5" y="529" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">71.3</text>
-<text x="285.8" y="551" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="285.8" y="551" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan></text>
 <path d="M293.8,540.0 L428.8,540.0 Q432.8,540.0 432.8,544.0 L432.8,550.0 Q432.8,554.0 428.8,554.0 L293.8,554.0 Z" fill="#008a17"/>
 <text x="438.8" y="551" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">64.9</text>
 <text x="285.8" y="573" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
@@ -163,7 +163,7 @@
 <text x="885.8" y="529" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Sage-Interaction<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> (delegation)</tspan></text>
 <path d="M893.8,518.0 L1013.0,518.0 Q1017.0,518.0 1017.0,522.0 L1017.0,528.0 Q1017.0,532.0 1013.0,532.0 L893.8,532.0 Z" fill="#7a8699"/>
 <text x="1023.0" y="529" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">57.5</text>
-<text x="885.8" y="551" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="885.8" y="551" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan></text>
 <path d="M893.8,540.0 L1010.0,540.0 Q1014.0,540.0 1014.0,544.0 L1014.0,550.0 Q1014.0,554.0 1010.0,554.0 L893.8,554.0 Z" fill="#008a17"/>
 <text x="1020.0" y="551" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">56.1</text>
 <text x="885.8" y="573" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
@@ -204,7 +204,7 @@
 <text x="285.8" y="829" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Sophon v2<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M293.8,818.0 L453.2,818.0 Q457.2,818.0 457.2,822.0 L457.2,828.0 Q457.2,832.0 453.2,832.0 L293.8,832.0 Z" fill="#7a8699"/>
 <text x="463.2" y="829" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">76.3</text>
-<text x="285.8" y="851" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="285.8" y="851" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan></text>
 <path d="M293.8,840.0 L450.2,840.0 Q454.2,840.0 454.2,844.0 L454.2,850.0 Q454.2,854.0 450.2,854.0 L293.8,854.0 Z" fill="#008a17"/>
 <text x="460.2" y="851" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">74.9</text>
 <text x="285.8" y="873" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MiniCPM-o 4.5<tspan dy="-4.8" font-size="8.4">O</tspan></text>
@@ -260,7 +260,7 @@
 <text x="885.8" y="895" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Realtime-Venus-Audio<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> (delegation)</tspan></text>
 <path d="M893.8,884.0 L1001.0,884.0 Q1005.0,884.0 1005.0,888.0 L1005.0,894.0 Q1005.0,898.0 1001.0,898.0 L893.8,898.0 Z" fill="#7a8699"/>
 <text x="1011.0" y="895" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">51.9</text>
-<text x="885.8" y="917" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="885.8" y="917" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan></text>
 <path d="M893.8,906.0 L999.3,906.0 Q1003.3,906.0 1003.3,910.0 L1003.3,916.0 Q1003.3,920.0 999.3,920.0 L893.8,920.0 Z" fill="#008a17"/>
 <text x="1009.3" y="917" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">51.1</text>
 <text x="885.8" y="939" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Sophon v2<tspan dy="-4.8" font-size="8.4">O</tspan></text>

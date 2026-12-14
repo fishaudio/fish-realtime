@@ -67,7 +67,7 @@ OURS_OFFLINE = {
 # Table 2, our runs (one run each, December 11-14, 2026), each model at its best setting:
 # (model, weights, delegation, BBA, AudioMC, MMAU test-mini, MMAR, MMSU, MMAU-Pro).
 DUPLEX = [
-    ("Fish Audio Realtime1-Mini", O, False, "99.4", "49.1", "64.9", "56.1", "74.9", "51.1"),
+    ("Fish Audio Realtime1-Mini", C, False, "99.4", "49.1", "64.9", "56.1", "74.9", "51.1"),
     ("Sophon v2", O, False, "96.8", "14.4", "60.4", "53.2", "76.3", "48.6"),
     ("Higgs Realtime 1.5", C, False, "84.1", "22.3", "63.1", "54.3", "58.1", "52.8"),
     ("MiniCPM-o 4.5", O, False, "62.9", "12.6", "73.5", "61.9", "59.0", "56.5"),

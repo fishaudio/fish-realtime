@@ -102,7 +102,7 @@ def test_published_tables_without_runs():
     out = tables({})
     lines = out["markdown"].splitlines()
     assert "| **Fish Audio Realtime1-Mini" in next(l for l in lines if "84.3 [83.3, 85.2]" in l)
-    assert any(l.startswith("| **Fish Audio Realtime1-Miniᴼ** | 99.4 | 49.1 | 64.9 | 56.1 | 74.9 | 51.1 |") for l in lines)
+    assert any(l.startswith("| **Fish Audio Realtime1-Miniᶜ** | 99.4 | 49.1 | 64.9 | 56.1 | 74.9 | 51.1 |") for l in lines)
     assert any(l.startswith("| AmphionLive-1.0-9Bᴼ (delegation) | 58.4 | 5.5 | 52.0 | 46.1 | 50.1 | 44.2 |") for l in lines)
     assert "this package" not in out["markdown"].split("## Table 2")[1].split("\n\n")[1]
     assert out["json"] == {"fish_thinker": None, "fish_realtime": None}
@@ -112,8 +112,12 @@ def test_results_doc_matches_report():
     root = Path(__file__).resolve().parents[1]
     doc = re.sub(r"!\[[^\]]*\]\(([^)]*)\)\n\n", "", (root / "RESULTS.md").read_text())
     assert tables({})["markdown"] in doc
-    for name, svg in charts.render().items():
-        assert (root / "figures" / name).read_text() == svg, f"rerun: python -m fish_realtime_eval.charts figures ({name})"
+    rendered = charts.render()
+    assert sorted(p.name for p in (root / "figures").glob("*.svg")) == sorted(rendered), \
+        "rerun: python -m fish_realtime_eval.charts figures, then link the new names in RESULTS.md"
+    for name, svg in rendered.items():
+        assert f"](figures/{name})" in (root / "RESULTS.md").read_text()
+        assert (root / "figures" / name).read_text() == svg
 
 
 def test_openai_chat_payload(tmp_path):
