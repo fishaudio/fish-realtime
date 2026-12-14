@@ -1,0 +1,4 @@
+__pycache__/
+.pytest_cache/
+# a local copy of the turn detector
+/realtime1-mini-atd/

@@ -67,6 +67,14 @@ Realtime1-Mini comes with **Day-0 support** in both open-source omni-modality se
 - **[vLLM-Omni](https://github.com/vllm-project/vllm-omni)** — Efficient inference and serving framework for omni-modality models.
 - **[SGLang-Omni](https://github.com/sgl-project/sglang-omni)** — High-performance serving runtime for interactive omni-modality models.
 
+### Run it as a full-duplex agent, and measure it
+
+- **[`realtime/`](realtime)** — a small server that runs the open turn detector, the Thinker and [S2-Pro](https://huggingface.co/fishaudio/s2-pro) together as a full-duplex voice agent behind the OpenAI Realtime protocol.
+- **[`evals/tau_voice/`](evals/tau_voice)** — τ-Voice 2.0 and 1.0: whole phone calls with tools, with simulated callers that speak with open weights.
+- **[`evals/audio_understanding/`](evals/audio_understanding)** and **[`evals/duplex_interaction/`](evals/duplex_interaction)** — audio understanding, and turn taking in full duplex.
+
+All of these are reference implementations for the community; the hosted API runs on a different serving stack.
+
 <details>
 <summary><b>Realtime1-Mini benchmark summary (click to expand)</b></summary>
 
