@@ -1,4 +1,4 @@
-Fish Audio Realtime (Fish Audio Realtime1-mini & Fish Audio Automatic Turn Detection)
+Fish Audio Realtime (Fish Audio Realtime1-Mini & Fish Audio Automatic Turn Detection)
 These Fish Audio Materials are licensed under the Fish Audio Community License, Version 1.1.
 Copyright © 39 AI, INC. All Rights Reserved.
 
@@ -14,7 +14,7 @@ components, each originally licensed under the Apache License, Version 2.0
 1. Qwen3.5-35B-A3B (https://huggingface.co/Qwen/Qwen3.5-35B-A3B)
    Copyright 2026 Alibaba Cloud
    Licensed under the Apache License, Version 2.0.
-   Modifications by 39 AI, INC. (Fish Audio): Initialized Realtime1-mini-Thinker
+   Modifications by 39 AI, INC. (Fish Audio): Initialized Realtime1-Mini-Thinker
    from Qwen3.5-35B-A3B and modified the model through audio-text alignment,
    mid-training, supervised fine-tuning, and reinforcement learning for
    real-time full-duplex voice agents.
@@ -32,7 +32,7 @@ components, each originally licensed under the Apache License, Version 2.0
    Modifications by 39 AI, INC. (Fish Audio): Adapted the audio encoder into a
    causal streaming audio encoder with non-centered log-mel frames, rotary
    positional embeddings (RoPE), and past-only sliding-window attention, and
-   aligned it to Realtime1-mini-Thinker and ATD.
+   aligned it to Realtime1-Mini-Thinker and ATD.
 
 Unmodified portions of the third-party components listed above remain subject
 to their original Apache License, Version 2.0 terms. All Fish Audio

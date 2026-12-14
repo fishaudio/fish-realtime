@@ -57,7 +57,7 @@ Furthermore, You will not use the Fish Audio Materials or Derivative Works, or a
 
 ### c. Intellectual Property
 
-**(i) Trademark License.** No trademark licenses are granted under this Agreement. In connection with the Fish Audio Materials or Derivative Works, You may not use any name or mark owned by or associated with Fish Audio or any of its Affiliates, except (A) as required under Section IV(a), and (B) to make truthful, factual references to Fish Audio and the Models, including naming a Derivative Work model in a way that identifies its origin (for example, "Realtime1-mini-GGUF", "Drama-3-GGUF", or "based on Fish Audio Realtime1-mini"), provided that You do not use any Fish Audio logo, do not use a Fish Audio name or mark as the name of Your company or of any product or service other than such a Derivative Work model, and do not state or imply that Fish Audio sponsors, endorses, or officially released You, Your products, or Your Derivative Works.
+**(i) Trademark License.** No trademark licenses are granted under this Agreement. In connection with the Fish Audio Materials or Derivative Works, You may not use any name or mark owned by or associated with Fish Audio or any of its Affiliates, except (A) as required under Section IV(a), and (B) to make truthful, factual references to Fish Audio and the Models, including naming a Derivative Work model in a way that identifies its origin (for example, "Realtime1-Mini-GGUF", "Drama-3-GGUF", or "based on Fish Audio Realtime1-Mini"), provided that You do not use any Fish Audio logo, do not use a Fish Audio name or mark as the name of Your company or of any product or service other than such a Derivative Work model, and do not state or imply that Fish Audio sponsors, endorses, or officially released You, Your products, or Your Derivative Works.
 
 **(ii) Ownership of Derivative Works.** As between You and Fish Audio, You are the owner of Derivative Works You create, subject to Fish Audio's ownership of the Fish Audio Materials and any Derivative Works made by or for Fish Audio.
 
@@ -105,7 +105,7 @@ If You and Fish Audio have signed a separate written agreement covering the Fish
 
 **"Fish Audio"** or **"we"** means 39 AI, INC. and its Affiliates.
 
-**"Model(s)"** means the machine-learning models, including trained model weights and other elements of the foregoing, that Fish Audio makes available under this Agreement, including Fish Audio Realtime1-mini, Fish Audio Automatic Turn Detection (ATD), and Fish Audio Drama 3 (and, solely for use with Fish Audio Drama 3 and its Derivative Works, the audio codec that Fish Audio provides for use with Fish Audio Drama 3, including the copy of that codec distributed with Fish Audio S2-Pro).
+**"Model(s)"** means the machine-learning models, including trained model weights and other elements of the foregoing, that Fish Audio makes available under this Agreement, including Fish Audio Realtime1-Mini, Fish Audio Automatic Turn Detection (ATD), and Fish Audio Drama 3 (and, solely for use with Fish Audio Drama 3 and its Derivative Works, the audio codec that Fish Audio provides for use with Fish Audio Drama 3, including the copy of that codec distributed with Fish Audio S2-Pro).
 
 **"Software"** means Fish Audio's proprietary software made available under this Agreement now or in the future, including the Fish Realtime source code (https://github.com/fishaudio/fish-realtime) and the Fish Speech source code (https://github.com/fishaudio/fish-speech).
 
