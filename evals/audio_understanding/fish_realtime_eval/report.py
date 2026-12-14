@@ -22,42 +22,46 @@ from fish_realtime_eval.benches import BENCHES, LABELS
 
 logger = logging.getLogger(__name__)
 O, C = "ᴼ", "ᶜ"
-OFFLINE_COLUMNS = ["mmau", "mmsu", "mmar", "big_bench_audio"]
+OFFLINE_COLUMNS = ["mmau", "mmsu", "mmar", "big_bench_audio", "audiomc", "mmau_pro"]
 DUPLEX_COLUMNS = ["big_bench_audio", "audiomc", "mmau", "mmar", "mmsu", "mmau_pro"]
 
 # Table 1. Fish Audio Realtime1-Mini's row and other models' reported numbers: Table 4 of the Realtime1-Mini
-# technical report (docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf). * third-party evaluation;
-# s speech output measured by Artificial Analysis; ‡ far above every other model.
+# technical report (docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf), which has no AudioMC or MMAU-Pro.
+# * third-party evaluation; s speech output measured by Artificial Analysis; ‡ far above every other model.
+# Fish's AudioMC: the report's Table 8, six runs under the DeepSeek V4.1 Flash judge every row here uses (Table 5's
+# 63.6 is under GPT-5 Mini). Fish's MMAU-Pro: our own run of the Thinker (one run, 8,192-token output cap, 67.31).
 FISH_OFFLINE = ("Fish Audio Realtime1-Mini", O, "76.9 [74.5, 79.2]", "84.3 [83.3, 85.2]", "72.0 [69.5, 74.5]",
-                "99.7ˢ", "Ours (technical report) / AA")
+                "99.7ˢ", "59.4 [55.7, 63.2]", "67.3", "Ours (technical report; MMAU-Pro our run) / AA")
 REPORTED = {
     "similar": [
-        ("Qwen3-Omni-30B-A3B-Instruct", O, "77.5", "69.0", "–", "58.7ˢ", "Xu et al. (2025) / AA"),
-        ("Qwen3-Omni-30B-A3B-Thinking", O, "75.4", "70.2", "66.4*", "–", "Xu et al. (2025) / MMAR board"),
-        ("Step-Audio-R1", O, "77.7", "75.9", "–", "98.7", "Tian et al. (2025)"),
-        ("MiMo-Audio-7B-Instruct", O, "74.9", "61.7", "63.6", "72.9", "Xiaomi LLM-Core Team et al. (2025)"),
-        ("Kimi-Audio", O, "69.6*", "59.8*", "48.0*", "59.4*", "Wu et al. (2025a); Xiaomi LLM-Core Team et al. (2025)"),
+        ("Qwen3-Omni-30B-A3B-Instruct", O, "77.5", "69.0", "–", "58.7ˢ", "–", "–", "Xu et al. (2025) / AA"),
+        ("Qwen3-Omni-30B-A3B-Thinking", O, "75.4", "70.2", "66.4*", "–", "–", "–", "Xu et al. (2025) / MMAR board"),
+        ("Step-Audio-R1", O, "77.7", "75.9", "–", "98.7", "–", "–", "Tian et al. (2025)"),
+        ("MiMo-Audio-7B-Instruct", O, "74.9", "61.7", "63.6", "72.9", "–", "–", "Xiaomi LLM-Core Team et al. (2025)"),
+        ("Kimi-Audio", O, "69.6*", "59.8*", "48.0*", "59.4*", "–", "–",
+         "Wu et al. (2025a); Xiaomi LLM-Core Team et al. (2025)"),
     ],
     "larger": [
-        ("Qwen3.5-Omni-Plus", C, "82.2", "82.8", "80.0", "98.7ˢ", "Qwen Team (2026b) / AA"),
-        ("StepAudio 3 Realtime", C, "79.0", "90.6‡", "86.5", "98.1 / 99.7ˢ", "Lin et al. (2026b) / AA"),
-        ("Gemini 3.1 Pro", C, "81.1*", "81.3*", "83.7*", "–", "Qwen Team (2026b)"),
-        ("GPT-4o Audio", C, "62.5*", "56.4*", "63.5*", "70.2*", "Xu et al. (2025); Xiaomi LLM-Core Team et al. (2025)"),
+        ("Qwen3.5-Omni-Plus", C, "82.2", "82.8", "80.0", "98.7ˢ", "–", "–", "Qwen Team (2026b) / AA"),
+        ("StepAudio 3 Realtime", C, "79.0", "90.6‡", "86.5", "98.1 / 99.7ˢ", "–", "–", "Lin et al. (2026b) / AA"),
+        ("Gemini 3.1 Pro", C, "81.1*", "81.3*", "83.7*", "–", "–", "–", "Qwen Team (2026b)"),
+        ("GPT-4o Audio", C, "62.5*", "56.4*", "63.5*", "70.2*", "–", "–",
+         "Xu et al. (2025); Xiaomi LLM-Core Team et al. (2025)"),
     ],
 }
 # Table 1, our runs of other models (one run each, December 2026), each model at the setting with the best mean over
-# the six benchmarks: (model, weights, MMAU test-mini, MMSU, MMAR, BBA).
+# the six benchmarks: (model, weights, MMAU test-mini, MMSU, MMAR, BBA, AudioMC, MMAU-Pro).
 OURS_OFFLINE = {
     "similar": [
-        ("Ming-3.0-audio-tiny", O, "77.4", "70.8", "64.1", "97.8"),
-        ("MiniCPM-o 4.5", O, "76.9", "67.0", "64.8", "83.4"),
-        ("Sophon v2", O, "62.0", "77.8", "54.0", "97.7"),
-        ("Realtime-Venus-Audio", O, "74.7", "66.7", "62.5", "84.6"),
-        ("Sage-Interaction", O, "69.3", "69.1", "56.9", "76.3"),
+        ("Ming-3.0-audio-tiny", O, "77.4", "70.8", "64.1", "97.8", "29.2", "57.8"),
+        ("MiniCPM-o 4.5", O, "76.9", "67.0", "64.8", "83.4", "19.9", "58.9"),
+        ("Sophon v2", O, "62.0", "77.8", "54.0", "97.7", "14.4", "48.8"),
+        ("Realtime-Venus-Audio", O, "74.7", "66.7", "62.5", "84.6", "12.2", "56.7"),
+        ("Sage-Interaction", O, "69.3", "69.1", "56.9", "76.3", "12.2", "51.8"),
     ],
     "larger": [
-        ("Ming-3.0-audio-flash", O, "79.5", "76.3", "73.1", "99.2"),
-        ("Higgs Realtime 1.5", C, "70.2", "59.3", "58.6", "82.7"),
+        ("Ming-3.0-audio-flash", O, "79.5", "76.3", "73.1", "99.2", "44.0", "65.9"),
+        ("Higgs Realtime 1.5", C, "70.2", "59.3", "58.6", "82.7", "23.5", "53.9"),
     ],
 }
 # Table 2, our runs (one run each, December 11-14, 2026), each model at its best setting:
@@ -78,20 +82,25 @@ DUPLEX = [
 ]
 OFFLINE_NOTES = [
     "* Third-party evaluation. ˢ Speech output, measured by Artificial Analysis; other BBA scores are text output. "
-    "‡ Far above every other model. –: not reported.",
-    "Fish: standalone Realtime1-Mini Thinker, three-run means with 95% bootstrap intervals (technical report, "
-    "Table 4); its BBA is Artificial Analysis's speech-output score of the production voice agent.",
+    "‡ Far above every other model. –: not reported; the quoted rows come from the technical report's Table 4, "
+    "which has no AudioMC or MMAU-Pro.",
+    "Fish: standalone Realtime1-Mini Thinker. MMAU, MMSU, MMAR: three-run means with 95% bootstrap intervals "
+    "(technical report, Table 4); BBA: Artificial Analysis's speech-output score of the production voice agent. "
+    "AudioMC: six-run mean APR under the DeepSeek V4.1 Flash judge that every row here uses (technical report, "
+    "Table 8; 63.6 under the GPT-5 Mini judge of its Table 5). MMAU-Pro: our own run, not in the technical report: "
+    "one run with the released official scorer and an 8,192-token output cap.",
     "Ours (evaluated): our own runs, one per model, with the same data, prompts and scorers; MMAU and MMAR use the "
     "released choice lists and MMSU the option letters, scored as accuracy after extracting the final choice from the "
-    "reply (every item counted); BBA is judged by an LLM on the text reply. Each model shows its best setting "
-    "(thinking on or off, greedy or sampled), chosen by the mean over six benchmarks (these four plus Audio "
-    "MultiChallenge and MMAU-Pro). This package ships only Fish's settings; the other rows are given as results.",
+    "reply (every item counted); BBA is judged by an LLM on the text reply; AudioMC is the APR under the DeepSeek V4.1 "
+    "Flash judge; MMAU-Pro uses the released official scorer. Each model shows its best setting (thinking on or off, "
+    "greedy or sampled), chosen by the mean over the six benchmarks. This package ships only Fish's settings; the "
+    "other rows are given as results.",
 ]
 THINKER_NOTE = (
     "Realtime1-Mini-Thinker (this package): the open weights (fishaudio/realtime1-mini-thinker) run with "
     "configs/offline/fish_thinker.yaml under the technical report's protocol; means of the runs with 95% bootstrap "
     "intervals over items; MMAU and MMAR graded by the LLM judge, MMSU by the final option, BBA by the LLM judge on "
-    "the text reply.")
+    "the text reply, AudioMC by APR, MMAU-Pro by the official scorer.")
 DUPLEX_NOTES = [
     "Our own runs, one per model, with the same data, prompts and scorers. Audio is streamed into a live session at "
     "1x speed and the model decides when to answer; text questions follow the audio (spoken by TTS for audio-only "
@@ -212,14 +221,14 @@ def tables(settings: Dict[str, Any]) -> Dict[str, Any]:
     thinker = measured(settings, "offline", OFFLINE_COLUMNS)
     fish_rt = measured(settings, "duplex", DUPLEX_COLUMNS)
 
-    header1 = ["Model", "MMAU test-mini ↑", "MMSU ↑", "MMAR ↑", "BBA ↑", "Source"]
+    header1 = ["Model", *(f"{LABELS[b]} ↑" for b in OFFLINE_COLUMNS), "Source"]
     rows1 = [[f"**{FISH_OFFLINE[0]}{FISH_OFFLINE[1]}**", *FISH_OFFLINE[2:]]]
     if thinker:
         rows1.append([f"**Realtime1-Mini-Thinker{O} (this package)**",
                       *(_cell_ci(thinker["entry"], b) for b in OFFLINE_COLUMNS),
                       f"Ours (this package, {_runs_label(thinker['entry'])})"])
     for group, title in (("similar", "Open models of similar or smaller size"), ("larger", "Larger or proprietary models")):
-        rows1.append([f"*{title}*", "", "", "", "", ""])
+        rows1.append([f"*{title}*", *[""] * (len(header1) - 1)])
         rows1 += [[f"{r[0]}{r[1]}", *r[2:]] for r in REPORTED[group]]
         rows1 += [[f"{r[0]}{r[1]}", *r[2:], "Ours (evaluated)"] for r in OURS_OFFLINE[group]]
 

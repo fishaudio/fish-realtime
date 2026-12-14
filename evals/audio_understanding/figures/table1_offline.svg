@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 1162" width="1240" height="1162">
-<rect x="0" y="0" width="1240" height="1162" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 1660" width="1240" height="1660">
+<rect x="0" y="0" width="1240" height="1660" fill="#ffffff"/>
 <text x="40" y="34" font-size="22" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Table 1. Offline audio understanding (whole clip in, text out)</text>
 <text x="40" y="60" font-size="14" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Score (%, higher is better). Within each size group, models are sorted by score; Fish in green.</text>
 <text x="40.0" y="112" font-size="15" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MMAU test-mini</text>
@@ -258,7 +258,119 @@
 <text x="1037.3" y="1013" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">70.2*</text>
 <text x="842.6" y="1035" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Gemini 3.1 Pro<tspan dy="-4.8" font-size="8.4">C</tspan></text>
 <text x="856.6" y="1035" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
-<text x="40" y="1098" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif"><tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> open weights, </tspan><tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> commercial. † Our own run (one per model, same data, prompts and scorers); other rows are quoted from the technical report, Table 4.</tspan></text>
-<text x="40" y="1118" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">* Third-party evaluation. <tspan dy="-4.8" font-size="8.4">s</tspan><tspan dy="4.8"> Speech output, measured by Artificial Analysis; other BBA scores are text output. ‡ Far above every other model.</tspan></text>
-<text x="40" y="1138" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish: the standalone Realtime1-Mini Thinker, three-run means (95% intervals in the table). Scorers differ between sources: see the notes in RESULTS.md.</text>
+<text x="40.0" y="1108" font-size="15" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">AudioMC</text>
+<line x1="250.6" y1="1118" x2="250.6" y2="1540" stroke="#b3b3b3" stroke-width="1"/>
+<text x="250.6" y="1556" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0</text>
+<line x1="314.9" y1="1118" x2="314.9" y2="1540" stroke="#e6e6e6" stroke-width="1"/>
+<text x="314.9" y="1556" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">25</text>
+<line x1="379.3" y1="1118" x2="379.3" y2="1540" stroke="#e6e6e6" stroke-width="1"/>
+<text x="379.3" y="1556" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">50</text>
+<line x1="443.6" y1="1118" x2="443.6" y2="1540" stroke="#e6e6e6" stroke-width="1"/>
+<text x="443.6" y="1556" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">75</text>
+<line x1="508.0" y1="1118" x2="508.0" y2="1540" stroke="#e6e6e6" stroke-width="1"/>
+<text x="508.0" y="1556" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">100</text>
+<text x="40.0" y="1138" font-size="12" font-weight="bold" fill="#6b6b6b" stroke="#ffffff" stroke-width="4" paint-order="stroke" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Open models of similar or smaller size</text>
+<text x="242.6" y="1159" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M250.6,1148.0 L399.5,1148.0 Q403.5,1148.0 403.5,1152.0 L403.5,1158.0 Q403.5,1162.0 399.5,1162.0 L250.6,1162.0 Z" fill="#008a17"/>
+<text x="409.5" y="1159" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">59.4</text>
+<text x="242.6" y="1181" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Ming-3.0-audio-tiny<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M250.6,1170.0 L321.8,1170.0 Q325.8,1170.0 325.8,1174.0 L325.8,1180.0 Q325.8,1184.0 321.8,1184.0 L250.6,1184.0 Z" fill="#7a8699"/>
+<text x="331.8" y="1181" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">29.2</text>
+<text x="242.6" y="1203" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MiniCPM-o 4.5<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M250.6,1192.0 L297.8,1192.0 Q301.8,1192.0 301.8,1196.0 L301.8,1202.0 Q301.8,1206.0 297.8,1206.0 L250.6,1206.0 Z" fill="#7a8699"/>
+<text x="307.8" y="1203" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">19.9</text>
+<text x="242.6" y="1225" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Sophon v2<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M250.6,1214.0 L283.7,1214.0 Q287.7,1214.0 287.7,1218.0 L287.7,1224.0 Q287.7,1228.0 283.7,1228.0 L250.6,1228.0 Z" fill="#7a8699"/>
+<text x="293.7" y="1225" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">14.4</text>
+<text x="242.6" y="1247" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Realtime-Venus-Audio<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M250.6,1236.0 L278.0,1236.0 Q282.0,1236.0 282.0,1240.0 L282.0,1246.0 Q282.0,1250.0 278.0,1250.0 L250.6,1250.0 Z" fill="#7a8699"/>
+<text x="288.0" y="1247" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">12.2</text>
+<text x="242.6" y="1269" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Sage-Interaction<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M250.6,1258.0 L278.0,1258.0 Q282.0,1258.0 282.0,1262.0 L282.0,1268.0 Q282.0,1272.0 278.0,1272.0 L250.6,1272.0 Z" fill="#7a8699"/>
+<text x="288.0" y="1269" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">12.2</text>
+<text x="242.6" y="1291" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Qwen3-Omni-30B-A3B-Instruct<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="256.6" y="1291" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="242.6" y="1313" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Qwen3-Omni-30B-A3B-Thinking<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="256.6" y="1313" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="242.6" y="1335" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Step-Audio-R1<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="256.6" y="1335" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="242.6" y="1357" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MiMo-Audio-7B-Instruct<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="256.6" y="1357" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="242.6" y="1379" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Kimi-Audio<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="256.6" y="1379" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<line x1="40.0" y1="1388" x2="508.0" y2="1388" stroke="#b3b3b3" stroke-width="1"/>
+<text x="40.0" y="1402" font-size="12" font-weight="bold" fill="#6b6b6b" stroke="#ffffff" stroke-width="4" paint-order="stroke" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Larger or proprietary models</text>
+<text x="242.6" y="1423" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Ming-3.0-audio-flash<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M250.6,1412.0 L359.9,1412.0 Q363.9,1412.0 363.9,1416.0 L363.9,1422.0 Q363.9,1426.0 359.9,1426.0 L250.6,1426.0 Z" fill="#7a8699"/>
+<text x="369.9" y="1423" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">44.0</text>
+<text x="242.6" y="1445" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M250.6,1434.0 L307.1,1434.0 Q311.1,1434.0 311.1,1438.0 L311.1,1444.0 Q311.1,1448.0 307.1,1448.0 L250.6,1448.0 Z" fill="#7a8699"/>
+<text x="317.1" y="1445" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">23.5</text>
+<text x="242.6" y="1467" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Qwen3.5-Omni-Plus<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<text x="256.6" y="1467" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="242.6" y="1489" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">StepAudio 3 Realtime<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<text x="256.6" y="1489" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="242.6" y="1511" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Gemini 3.1 Pro<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<text x="256.6" y="1511" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="242.6" y="1533" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">GPT-4o Audio<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<text x="256.6" y="1533" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="640.0" y="1108" font-size="15" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MMAU-Pro</text>
+<line x1="850.6" y1="1118" x2="850.6" y2="1540" stroke="#b3b3b3" stroke-width="1"/>
+<text x="850.6" y="1556" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0</text>
+<line x1="914.9" y1="1118" x2="914.9" y2="1540" stroke="#e6e6e6" stroke-width="1"/>
+<text x="914.9" y="1556" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">25</text>
+<line x1="979.3" y1="1118" x2="979.3" y2="1540" stroke="#e6e6e6" stroke-width="1"/>
+<text x="979.3" y="1556" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">50</text>
+<line x1="1043.7" y1="1118" x2="1043.7" y2="1540" stroke="#e6e6e6" stroke-width="1"/>
+<text x="1043.7" y="1556" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">75</text>
+<line x1="1108.0" y1="1118" x2="1108.0" y2="1540" stroke="#e6e6e6" stroke-width="1"/>
+<text x="1108.0" y="1556" font-size="11" fill="#6b6b6b" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif">100</text>
+<text x="640.0" y="1138" font-size="12" font-weight="bold" fill="#6b6b6b" stroke="#ffffff" stroke-width="4" paint-order="stroke" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Open models of similar or smaller size</text>
+<text x="842.6" y="1159" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M850.6,1148.0 L1019.8,1148.0 Q1023.8,1148.0 1023.8,1152.0 L1023.8,1158.0 Q1023.8,1162.0 1019.8,1162.0 L850.6,1162.0 Z" fill="#008a17"/>
+<text x="1029.8" y="1159" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">67.3</text>
+<text x="842.6" y="1181" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MiniCPM-o 4.5<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M850.6,1170.0 L998.2,1170.0 Q1002.2,1170.0 1002.2,1174.0 L1002.2,1180.0 Q1002.2,1184.0 998.2,1184.0 L850.6,1184.0 Z" fill="#7a8699"/>
+<text x="1008.2" y="1181" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">58.9</text>
+<text x="842.6" y="1203" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Ming-3.0-audio-tiny<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M850.6,1192.0 L995.4,1192.0 Q999.4,1192.0 999.4,1196.0 L999.4,1202.0 Q999.4,1206.0 995.4,1206.0 L850.6,1206.0 Z" fill="#7a8699"/>
+<text x="1005.4" y="1203" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">57.8</text>
+<text x="842.6" y="1225" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Realtime-Venus-Audio<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M850.6,1214.0 L992.5,1214.0 Q996.5,1214.0 996.5,1218.0 L996.5,1224.0 Q996.5,1228.0 992.5,1228.0 L850.6,1228.0 Z" fill="#7a8699"/>
+<text x="1002.5" y="1225" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">56.7</text>
+<text x="842.6" y="1247" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Sage-Interaction<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M850.6,1236.0 L979.9,1236.0 Q983.9,1236.0 983.9,1240.0 L983.9,1246.0 Q983.9,1250.0 979.9,1250.0 L850.6,1250.0 Z" fill="#7a8699"/>
+<text x="989.9" y="1247" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">51.8</text>
+<text x="842.6" y="1269" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Sophon v2<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M850.6,1258.0 L972.2,1258.0 Q976.2,1258.0 976.2,1262.0 L976.2,1268.0 Q976.2,1272.0 972.2,1272.0 L850.6,1272.0 Z" fill="#7a8699"/>
+<text x="982.2" y="1269" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">48.8</text>
+<text x="842.6" y="1291" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Qwen3-Omni-30B-A3B-Instruct<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="856.6" y="1291" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="842.6" y="1313" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Qwen3-Omni-30B-A3B-Thinking<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="856.6" y="1313" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="842.6" y="1335" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Step-Audio-R1<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="856.6" y="1335" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="842.6" y="1357" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MiMo-Audio-7B-Instruct<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="856.6" y="1357" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="842.6" y="1379" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Kimi-Audio<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="856.6" y="1379" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<line x1="640.0" y1="1388" x2="1108.0" y2="1388" stroke="#b3b3b3" stroke-width="1"/>
+<text x="640.0" y="1402" font-size="12" font-weight="bold" fill="#6b6b6b" stroke="#ffffff" stroke-width="4" paint-order="stroke" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Larger or proprietary models</text>
+<text x="842.6" y="1423" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Ming-3.0-audio-flash<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M850.6,1412.0 L1016.2,1412.0 Q1020.2,1412.0 1020.2,1416.0 L1020.2,1422.0 Q1020.2,1426.0 1016.2,1426.0 L850.6,1426.0 Z" fill="#7a8699"/>
+<text x="1026.2" y="1423" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">65.9</text>
+<text x="842.6" y="1445" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> †</tspan></text>
+<path d="M850.6,1434.0 L985.3,1434.0 Q989.3,1434.0 989.3,1438.0 L989.3,1444.0 Q989.3,1448.0 985.3,1448.0 L850.6,1448.0 Z" fill="#7a8699"/>
+<text x="995.3" y="1445" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">53.9</text>
+<text x="842.6" y="1467" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Qwen3.5-Omni-Plus<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<text x="856.6" y="1467" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="842.6" y="1489" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">StepAudio 3 Realtime<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<text x="856.6" y="1489" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="842.6" y="1511" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Gemini 3.1 Pro<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<text x="856.6" y="1511" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="842.6" y="1533" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">GPT-4o Audio<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<text x="856.6" y="1533" font-size="11" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">not reported</text>
+<text x="40" y="1596" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif"><tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8"> open weights, </tspan><tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> commercial. † Our own run (one per model, same data, prompts and scorers); other rows are quoted from the technical report, Table 4 (no AudioMC or MMAU-Pro).</tspan></text>
+<text x="40" y="1616" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">* Third-party evaluation. <tspan dy="-4.8" font-size="8.4">s</tspan><tspan dy="4.8"> Speech output, measured by Artificial Analysis; other BBA scores are text output. ‡ Far above every other model.</tspan></text>
+<text x="40" y="1636" font-size="12" fill="#6b6b6b" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish: the standalone Realtime1-Mini Thinker; AudioMC under the same DeepSeek V4.1 Flash judge as every row; MMAU-Pro our own single run. Full notes in RESULTS.md.</text>
 </svg>

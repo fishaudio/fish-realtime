@@ -9,7 +9,7 @@ This package evaluates Fish Audio's models on audio understanding: the open
 [Realtime1-Mini-Thinker](https://huggingface.co/fishaudio/realtime1-mini-thinker) offline, and the hosted
 Realtime1-Mini API in full duplex. Our two tables are in [RESULTS.md](RESULTS.md):
 
-- **Table 1, offline.** The whole clip goes in and text comes out. Benchmarks: MMAU test-mini, MMSU, MMAR and Big Bench Audio (BBA).
+- **Table 1, offline.** The whole clip goes in and text comes out. Benchmarks: MMAU test-mini, MMSU, MMAR, Big Bench Audio (BBA), Audio MultiChallenge (AudioMC) and MMAU-Pro.
 - **Table 2, full duplex.** Audio is streamed at real-time speed and the model decides when to answer. Benchmarks: BBA, Audio MultiChallenge (AudioMC), MMAU test-mini, MMAR, MMSU and MMAU-Pro.
 
 One command-line tool, `fish-rt-eval`, has three subcommands:
@@ -65,7 +65,7 @@ The published tables, with their notes, are in [RESULTS.md](RESULTS.md).
 `results` it prints the published numbers; each Fish setting you run adds its own measured row.
 
 - **Other models.** Table 1 quotes the technical report (Table 4) for other reports' numbers and adds our own runs of seven more models. Table 2 holds our own runs of every model. Each of our runs is one run per model, in December 2026, with the data, prompts and scorers in this package. A model shows the setting with the best mean over the six benchmarks: thinking on or off, greedy or sampled, and for duplex models with or without their official delegation mode.
-- **Fish rows.** Table 1's Fish row is quoted from the [technical report](../../docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf), Table 4. Table 2's Fish row is the hosted API with default settings, run on December 11-12, 2026. Its turn detector ticked every 160 ms, not the open-weight ATD's 320 ms.
+- **Fish rows.** Table 1's Fish row is quoted from the [technical report](../../docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf): Table 4, and Table 8 for AudioMC under the DeepSeek V4.1 Flash judge that every row here uses. Its MMAU-Pro is our own run (one run, 8,192-token output cap); the technical report has no MMAU-Pro. Table 2's Fish row is the hosted API with default settings, run on December 11-12, 2026. Its turn detector ticked every 160 ms, not the open-weight ATD's 320 ms.
 - **Runs.** `--runs N` repeats every item; `report` averages the runs and bootstraps items.
 - **Resuming.** A rerun with the same arguments asks only the unanswered items. Model silence after every reminder ("no answer after N requests") is final and counts as a wrong answer; other errors are asked again. A row that still fails at scoring time counts as wrong. `score` skips a run with fewer than all items, or with more than half of them failed.
 

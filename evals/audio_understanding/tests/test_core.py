@@ -177,6 +177,6 @@ def test_report_shows_the_measured_thinker_row():
                                  "benches": {"mmau": bench(76.94), "mmsu": bench(83.0), "mmar": bench(72.0)}}}
     out = tables(settings)
     line = next(l for l in out["markdown"].splitlines() if "Realtime1-Mini-Thinker" in l and "this package" in l)
-    assert "76.9 [70.0, 80.0]" in line and "Ours (this package, 3 runs)" in line and line.count("–") == 1
+    assert "76.9 [70.0, 80.0]" in line and "Ours (this package, 3 runs)" in line and line.count("–") == 3
     assert out["json"]["fish_thinker"]["setting"] == "fish_thinker"
     assert tables({})["json"]["fish_thinker"] is None

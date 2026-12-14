@@ -130,24 +130,24 @@ def chart(title: str, subtitle: str, columns: List[str], groups: List[Tuple[Opti
 
 
 def offline_chart() -> str:
-    fish: Row = (FISH_OFFLINE[0], FISH_OFFLINE[1], False, list(FISH_OFFLINE[2:6]), True)
+    fish: Row = (FISH_OFFLINE[0], FISH_OFFLINE[1], False, list(FISH_OFFLINE[2:-1]), True)
     groups = []
     for group, title in (("similar", "Open models of similar or smaller size"),
                          ("larger", "Larger or proprietary models")):
         rows: List[Row] = [fish] if group == "similar" else []
-        rows += [(r[0], r[1], False, list(r[2:6]), False) for r in REPORTED[group]]
-        rows += [(r[0], r[1], True, list(r[2:6]), False) for r in OURS_OFFLINE[group]]
+        rows += [(r[0], r[1], False, list(r[2:-1]), False) for r in REPORTED[group]]
+        rows += [(r[0], r[1], True, list(r[2:]), False) for r in OURS_OFFLINE[group]]
         groups.append((title, rows))
     return chart(
         "Table 1. Offline audio understanding (whole clip in, text out)",
         "Score (%, higher is better). Within each size group, models are sorted by score; Fish in green.",
         OFFLINE_COLUMNS, groups,
         [f"{O} open weights, {C} commercial. † Our own run (one per model, same data, prompts and scorers); "
-         "other rows are quoted from the technical report, Table 4.",
+         "other rows are quoted from the technical report, Table 4 (no AudioMC or MMAU-Pro).",
          "* Third-party evaluation. ˢ Speech output, measured by Artificial Analysis; other BBA scores are text "
          "output. ‡ Far above every other model.",
-         "Fish: the standalone Realtime1-Mini Thinker, three-run means (95% intervals in the table). Scorers differ "
-         "between sources: see the notes in RESULTS.md."])
+         "Fish: the standalone Realtime1-Mini Thinker; AudioMC under the same DeepSeek V4.1 Flash judge as every row; "
+         "MMAU-Pro our own single run. Full notes in RESULTS.md."])
 
 
 def duplex_chart() -> str:
