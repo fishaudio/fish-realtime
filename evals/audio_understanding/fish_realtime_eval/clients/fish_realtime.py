@@ -2,9 +2,8 @@
 
 Fish's realtime agent is reachable only through a WebSocket voice session
 (``wss://api.fish.audio/v1/realtime?model=realtime-1-mini``, OpenAI GA Realtime
-event names). Its protocol is the one the Higgs Realtime real-time mode already
-speaks, so an item is played exactly as in
-``higgs_realtime.py`` ("Real-time mode"): audio streamed
+event names), so an item is played by the generic session layer in
+``realtime_session.py``: audio streamed
 as a live microphone at 1x, the server's own turn taking, replies started inside
 the clip cancelled, the 1 s early-reply rule for audio-only final turns, a typed
 question after the settled clip for MMAU/MMAR/MMSU/MMAU-Pro, reminders, and "no
@@ -36,8 +35,8 @@ from tqdm import tqdm
 
 from fish_realtime_eval.items import ErrorInfo, Item as EvalItem
 from fish_realtime_eval.clients.common import resolve_system_prompt
-from fish_realtime_eval.clients import higgs_realtime as H
-from fish_realtime_eval.clients.moss_live import (
+from fish_realtime_eval.clients import realtime_session as R
+from fish_realtime_eval.clients.realtime_session import (
     BYTES_PER_MS,
     SAMPLE_RATE,
     FatalSessionError,
@@ -71,18 +70,18 @@ class _SlowPacing(Exception):
         self.ratio = round(excess_s / audio_s, 4) if audio_s > 0 else None
 MAX_PACING_REASKS = 3
 
-QuotaExhausted = H.QuotaExhausted
-NoAnswer = H.NoAnswer
+QuotaExhausted = R.QuotaExhausted
+NoAnswer = R.NoAnswer
 
 
 class RunRefused(QuotaExhausted):
     """The service refuses this key or this configuration (HTTP 400/401/403): the run stops like an
     out-of-credit key (unanswered items stay unrecorded and a rerun resumes), instead of filling rows with errors."""
-key_fingerprint = H.key_fingerprint
+key_fingerprint = R.key_fingerprint
 
 
 @dataclass
-class FishRealtimeConfig(H.HiggsRealtimeConfig):
+class FishRealtimeConfig(R.RealtimeConfig):
     api_key: str = field(default="", repr=False)
     url: str = "wss://api.fish.audio/v1/realtime"
     model: str = "realtime-1-mini"
@@ -104,8 +103,6 @@ class FishRealtimeConfig(H.HiggsRealtimeConfig):
             raise ValueError("Fish realtime takes turns by semantic VAD ('semantic_vad')")
         if self.eagerness not in ("auto", "low", "medium", "high"):
             raise ValueError("eagerness must be auto, low, medium or high")
-        if self.delegation is not None:
-            raise ValueError("Fish realtime has no official delegation: delegation must be null")
         if self.reasoning is not None:
             raise ValueError("Fish realtime has no reasoning switch: reasoning must be null")
         if self.output_modality != "audio":
@@ -116,7 +113,7 @@ def _closed(exc: Exception, config: FishRealtimeConfig) -> Exception:
     code = getattr(getattr(exc, "rcvd", None), "code", None)
     if code == 4002:
         return QuotaExhausted(f"spend limit reached (close code 4002): {exc}")
-    return H._closed(exc, config)
+    return R._closed(exc, config)
 
 
 def _handshake_refused(exc: Exception, config: FishRealtimeConfig) -> Exception:
@@ -139,10 +136,10 @@ def _capacity_refused(exc: BaseException) -> Optional[str]:
     for kind in ("no_free_session", "atd_unavailable"):
         if kind in text:
             return kind
-    return "http_429" if H._rate_limited(exc) else None
+    return "http_429" if R._rate_limited(exc) else None
 
 
-class _FishLive(H._Live):
+class _FishLive(R._Live):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.connected = asyncio.Event()
@@ -246,7 +243,7 @@ class _FishLive(H._Live):
             if time.monotonic() > deadline:
                 raise RetryableSessionError("no session.updated after session.update")
             await asyncio.sleep(0.05)
-        H._VERIFIED_KEYS.add(key_fingerprint(config.api_key))
+        R._VERIFIED_KEYS.add(key_fingerprint(config.api_key))
         kind = (self.turn_detection or {}).get("type") if isinstance(self.turn_detection, dict) else None
         if kind != "semantic_vad":
             raise RunRefused(f"session reports turn_detection {self.turn_detection!r}, asked for semantic_vad")
@@ -259,9 +256,8 @@ class _FishLive(H._Live):
 
 
 async def run_item(item: EvalItem, config: FishRealtimeConfig, system_prompt: Optional[str],
-                   pacer: Optional[H._Pacer] = None) -> Dict[str, Any]:
-    """Play one item into a fresh real-time session at 1x and return the accepted reply
-    (higgs_realtime.run_item_live, without delegation)."""
+                   pacer: Optional[R._Pacer] = None) -> Dict[str, Any]:
+    """Play one item into a fresh real-time session at 1x and return the accepted reply."""
     from websockets.asyncio.client import connect
     from websockets.exceptions import InvalidStatus
 
@@ -426,7 +422,7 @@ def infer_with_fish_realtime(items: Iterable[EvalItem], config: FishRealtimeConf
     items = list(items)
     if not items:
         return
-    if not H.api_keys(config.api_key):
+    if not R.api_keys(config.api_key):
         raise FatalSessionError("Fish realtime api_key is empty; set FISH_API_KEY")
     try:
         loop = asyncio.get_running_loop()
@@ -454,12 +450,12 @@ def infer_with_fish_realtime(items: Iterable[EvalItem], config: FishRealtimeConf
 
 async def _infer_all(items: List[EvalItem], config: FishRealtimeConfig,
                      on_item_complete: Optional[Callable[[EvalItem], None]]) -> None:
-    keys = H.api_keys(config.api_key)
+    keys = R.api_keys(config.api_key)
     slots: asyncio.Queue = asyncio.Queue()
     for key in keys:
         for _ in range(config.max_concurrent):
             slots.put_nowait(key)
-    pacers = {key: H._Pacer(config.connect_interval_s) for key in keys}
+    pacers = {key: R._Pacer(config.connect_interval_s) for key in keys}
     dead: set = set()
     progress = tqdm(total=len(items), desc="Fish-Realtime", unit="item")
     stop: List[QuotaExhausted] = []
@@ -498,7 +494,7 @@ async def _infer_all(items: List[EvalItem], config: FishRealtimeConfig,
         raise stop[0]
 
 
-async def _infer_one(item: EvalItem, config: FishRealtimeConfig, pacer: Optional[H._Pacer] = None) -> None:
+async def _infer_one(item: EvalItem, config: FishRealtimeConfig, pacer: Optional[R._Pacer] = None) -> None:
     metadata = item.metadata if isinstance(item.metadata, dict) else {}
     item.metadata = metadata
     resolution = resolve_system_prompt(metadata, config.system_prompt)
@@ -536,11 +532,11 @@ async def _infer_one(item: EvalItem, config: FishRealtimeConfig, pacer: Optional
             if kind and rate_limited < config.max_rate_limit_waits:
                 rate_limited += 1
                 logger.warning("Fish %s refused (%s #%s, no session slot); sessions pause %.0fs: %s",
-                               item.key, kind, rate_limited, H.RATE_LIMIT_COOLDOWN_S, exc)
+                               item.key, kind, rate_limited, R.RATE_LIMIT_COOLDOWN_S, exc)
                 if pacer is not None:
-                    pacer.cooldown(H.RATE_LIMIT_COOLDOWN_S)
+                    pacer.cooldown(R.RATE_LIMIT_COOLDOWN_S)
                 else:
-                    await asyncio.sleep(H.RATE_LIMIT_COOLDOWN_S)
+                    await asyncio.sleep(R.RATE_LIMIT_COOLDOWN_S)
                 continue
             failures += 1
             logger.warning("Fish %s failed (attempt %s/%s): %s", item.key, failures, config.max_retries, exc)

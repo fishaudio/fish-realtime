@@ -13,22 +13,6 @@ Fish Audio.
 | Audio MultiChallenge rubric judge prompt | `fish_realtime_eval/scoring/judges.py` (`AUDIOMC_PROMPT`) | Audio MultiChallenge's per-rubric grading protocol (Scale AI) | **To confirm**: check the release's license for the prompt text |
 | MMAU-Pro scoring | `fish_realtime_eval/scoring/mmau_pro_scripts/` | Drives the released `evaluate_mmau_pro_comprehensive.py` (github.com/sonalkum/MMAUPro @960e93a4, sha256-checked). The released file is **not** vendored: the user downloads it | Released script's license |
 
-## Model-side code (gateways)
-
-The gateways are our code. They call each model's own runtime, which the user installs from upstream:
-
-- the Sage-Interaction demo runtime;
-- NeMo Speech for VoiceChat;
-- the PersonaPlex/moshi code;
-- the AmphionLive server;
-- the MiniCPM-o 4.5 remote code.
-
-| Item | Where | Upstream | Note |
-|---|---|---|---|
-| Sophon gateway bench patch | `gateways/sophon/gateway_bench.patch` | `gateway.py` of `AdventistsAI/Sophon-Realtime-v2-29B` (md5 `d3559fbe3bf7646536dae1d308b363ab`) | A diff only, with a few upstream context lines. **To confirm**: the model repository's license |
-| Ming deploy configs | `gateways/serve/ming3_audio_{flash,tiny}.yaml` | Each model repository's `deploy/ming3_audio_*_thinker_only.yaml` (inclusionAI) | Changed capacity only. **To confirm**: the model license |
-| Venus config view | `gateways/serve/make_venus_dir.sh` | Reads `inclusionAI/Realtime-Venus` files at run time | Writes a local view; vendors nothing |
-
 ## Data
 
 This repository contains no benchmark data, only item ids, sizes and hashes (`fish_realtime_eval/data/checksums/`).

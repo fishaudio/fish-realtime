@@ -11,9 +11,7 @@
 name: Fish Audio Realtime1-Mini-Thinker
 setting: fish_thinker
 table: offline
-size_group: similar
 weights: open
-in_tables: false
 measured_fish_row: true
 choice_headline: judge
 mmau_pro:

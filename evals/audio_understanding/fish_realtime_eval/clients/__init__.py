@@ -3,8 +3,6 @@
 
 * ``openai_chat``: an OpenAI-compatible chat server (vLLM, vLLM-Omni, SGLang) or one of our gateways.
 * ``fish_realtime``: Fish Audio's realtime API (``wss://api.fish.audio/v1/realtime``).
-* ``moss_live``: MOSS-Live's realtime API, optionally with client delegation.
-* ``higgs_realtime``: Higgs Realtime's API, in offline (whole clip, then a reply) or real-time mode.
 """
 
 from __future__ import annotations
@@ -62,14 +60,4 @@ def make_client(section: Dict[str, Any]) -> Infer:
 
         config = FishRealtimeConfig(**_options(FishRealtimeConfig, section))
         return lambda items, done=None: infer_with_fish_realtime(items, config, on_item_complete=done)
-    if kind == "moss_live":
-        from fish_realtime_eval.clients.moss_live import MossLiveConfig, infer_with_moss_live
-
-        config = MossLiveConfig(**_options(MossLiveConfig, section))
-        return lambda items, done=None: infer_with_moss_live(items, config, on_item_complete=done)
-    if kind == "higgs_realtime":
-        from fish_realtime_eval.clients.higgs_realtime import HiggsRealtimeConfig, infer_with_higgs_realtime
-
-        config = HiggsRealtimeConfig(**_options(HiggsRealtimeConfig, section))
-        return lambda items, done=None: infer_with_higgs_realtime(items, config, on_item_complete=done)
     raise ValueError(f"unknown client type {kind!r}")

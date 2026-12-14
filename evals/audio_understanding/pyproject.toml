@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fish-realtime-eval"
 version = "0.1.0"
-description = "Audio-understanding evaluation of Fish Audio Realtime1-Mini and other voice models (offline and full duplex)"
+description = "Audio-understanding evaluation of Fish Audio Realtime1-Mini (the open Thinker offline, the hosted API in full duplex)"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

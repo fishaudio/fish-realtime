@@ -72,7 +72,7 @@ def score_run(run: Path, bench: str, config: Dict[str, Any], cache_only: bool = 
     result: Dict[str, Any] = {"bench": bench, "quality": counts}
     per_item: Dict[str, Optional[float]] = {}
     if bench in CHOICE_BENCHES:
-        relaxed = bool(config.get("spoken_choice_rule"))
+        relaxed = False  # the spoken-option rule was for audio-only duplex models, not Fish
         post = postprocess(bench, rows, relaxed=relaxed)
         result["official"] = accuracy_summary(bench, rows)
         result["post"] = post

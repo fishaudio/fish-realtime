@@ -5,7 +5,7 @@ name: Fish Audio Realtime1-Mini
 setting: fish_realtime
 table: duplex
 weights: open
-highlight: true
+measured_fish_row: true
 client:
   type: fish_realtime
   api_key: ${FISH_API_KEY}

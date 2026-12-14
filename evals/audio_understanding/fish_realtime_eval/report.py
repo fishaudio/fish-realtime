@@ -4,9 +4,8 @@ For every setting and benchmark: the mean of the runs' headline scores and a 95%
 resamples of items, after averaging each item over the runs (the technical report's Appendix A.3). With one run the
 interval is the single run's sampling interval.
 
-Tables: each model shows one setting, the one with the best mean over the six benchmarks (over the benchmarks every
-candidate setting has). Table 1 (offline) adds the numbers our technical report quotes from other reports; Table 2
-(full duplex) holds only settings we ran.
+Tables: the published numbers are constants below (the technical report's rows and our own runs of other models,
+each model at its best setting). A Fish setting run with this package (``measured_fish_row``) adds its own row.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ O, C = "ᴼ", "ᶜ"
 OFFLINE_COLUMNS = ["mmau", "mmsu", "mmar", "big_bench_audio"]
 DUPLEX_COLUMNS = ["big_bench_audio", "audiomc", "mmau", "mmar", "mmsu", "mmau_pro"]
 
-# Fish Audio Realtime1-Mini's offline row and the other models' reported numbers: Table 4 of the Realtime1-Mini
+# Table 1. Fish Audio Realtime1-Mini's row and other models' reported numbers: Table 4 of the Realtime1-Mini
 # technical report (docs/Fish_Audio_Realtime1_Mini_Technical_Report.pdf). * third-party evaluation;
 # s speech output measured by Artificial Analysis; ‡ far above every other model.
 FISH_OFFLINE = ("Fish Audio Realtime1-Mini", O, "76.9 [74.5, 79.2]", "84.3 [83.3, 85.2]", "72.0 [69.5, 74.5]",
@@ -46,15 +45,47 @@ REPORTED = {
         ("GPT-4o Audio", C, "62.5*", "56.4*", "63.5*", "70.2*", "Xu et al. (2025); Xiaomi LLM-Core Team et al. (2025)"),
     ],
 }
+# Table 1, our runs of other models (one run each, December 2026), each model at the setting with the best mean over
+# the six benchmarks: (model, weights, MMAU test-mini, MMSU, MMAR, BBA).
+OURS_OFFLINE = {
+    "similar": [
+        ("Ming-3.0-audio-tiny", O, "77.4", "70.8", "64.1", "97.8"),
+        ("MiniCPM-o 4.5", O, "76.9", "67.0", "64.8", "83.4"),
+        ("Sophon v2", O, "62.0", "77.8", "54.0", "97.7"),
+        ("Realtime-Venus-Audio", O, "74.7", "66.7", "62.5", "84.6"),
+        ("Sage-Interaction", O, "69.3", "69.1", "56.9", "76.3"),
+    ],
+    "larger": [
+        ("Ming-3.0-audio-flash", O, "79.5", "76.3", "73.1", "99.2"),
+        ("Higgs Realtime 1.5", C, "70.2", "59.3", "58.6", "82.7"),
+    ],
+}
+# Table 2, our runs (one run each, December 11-14, 2026), each model at its best setting:
+# (model, weights, delegation, BBA, AudioMC, MMAU test-mini, MMAR, MMSU, MMAU-Pro).
+DUPLEX = [
+    ("Fish Audio Realtime1-Mini", O, False, "99.4", "49.1", "64.9", "56.1", "74.9", "51.1"),
+    ("Sophon v2", O, False, "96.8", "14.4", "60.4", "53.2", "76.3", "48.6"),
+    ("Higgs Realtime 1.5", C, False, "84.1", "22.3", "63.1", "54.3", "58.1", "52.8"),
+    ("MiniCPM-o 4.5", O, False, "62.9", "12.6", "73.5", "61.9", "59.0", "56.5"),
+    ("Sage-Interaction", O, True, "56.7", "13.5", "73.6", "57.5", "58.6", "53.5"),
+    ("MOSS-Live-1.1", C, True, "82.9", "28.8", "57.1", "43.5", "48.9", "44.0"),
+    ("Realtime-Venus-Audio", O, True, "19.0", "15.5", "71.3", "58.0", "54.4", "51.9"),
+    ("AmphionLive-1.0-9B", O, True, "58.4", "5.5", "52.0", "46.1", "50.1", "44.2"),
+    ("VoiceChat 11B", O, False, "43.0", "11.5", "35.9", "27.2", "42.8", "34.5"),
+    ("PersonaPlex-RL", O, False, "38.9", "6.0", "13.9", "9.7", "12.0", "31.6"),
+    ("PersonaPlex 7B", O, False, "37.9", "7.5", "12.8", "8.8", "13.2", "30.8"),
+    ("Moshika-RL", O, False, "36.2", "8.0", "11.0", "10.6", "13.2", "29.9"),
+]
 OFFLINE_NOTES = [
     "* Third-party evaluation. ˢ Speech output, measured by Artificial Analysis; other BBA scores are text output. "
     "‡ Far above every other model. –: not reported.",
     "Fish: standalone Realtime1-Mini Thinker, three-run means with 95% bootstrap intervals (technical report, "
     "Table 4); its BBA is Artificial Analysis's speech-output score of the production voice agent.",
-    "Ours (evaluated): same data, prompts and scorers for every such row; MMAU and MMAR use the released choice lists "
-    "and MMSU the option letters, scored as accuracy after extracting the final choice from the reply (every item "
-    "counted); BBA is judged by an LLM on the text reply. Each model shows its best setting (thinking on or off, "
-    "greedy or sampled), chosen by the mean over six benchmarks (these four plus Audio MultiChallenge and MMAU-Pro).",
+    "Ours (evaluated): our own runs, one per model, with the same data, prompts and scorers; MMAU and MMAR use the "
+    "released choice lists and MMSU the option letters, scored as accuracy after extracting the final choice from the "
+    "reply (every item counted); BBA is judged by an LLM on the text reply. Each model shows its best setting "
+    "(thinking on or off, greedy or sampled), chosen by the mean over six benchmarks (these four plus Audio "
+    "MultiChallenge and MMAU-Pro). This package ships only Fish's settings; the other rows are given as results.",
 ]
 THINKER_NOTE = (
     "Realtime1-Mini-Thinker (this package): the open weights (fishaudio/realtime1-mini-thinker) run with "
@@ -62,12 +93,13 @@ THINKER_NOTE = (
     "intervals over items; MMAU and MMAR graded by the LLM judge, MMSU by the final option, BBA by the LLM judge on "
     "the text reply.")
 DUPLEX_NOTES = [
-    "All rows evaluated by us with the same data, prompts and scorers. Audio is streamed into a live session at 1x "
-    "speed and the model decides when to answer; text questions follow the audio (spoken by TTS for audio-only "
-    "models). Each model shows its best setting, chosen by the mean over the six benchmarks.",
+    "Our own runs, one per model, with the same data, prompts and scorers. Audio is streamed into a live session at "
+    "1x speed and the model decides when to answer; text questions follow the audio (spoken by TTS for audio-only "
+    "models). Each model shows its best setting, chosen by the mean over the six benchmarks. This package ships only "
+    "Fish's settings; the other rows are given as results.",
     "Input granularity: MiniCPM-o 4.5, Sage-Interaction and Realtime-Venus-Audio take audio in 1-second units and "
-    "decide to listen or speak once per unit; the hosted Fish Audio API's turn detector ticked every 160 ms during our runs; "
-    "PersonaPlex 7B, PersonaPlex-RL, Moshika-RL and VoiceChat 11B run on 80 ms frames.",
+    "decide to listen or speak once per unit; the hosted Fish Audio API's turn detector ticked every 160 ms during our "
+    "runs; PersonaPlex 7B, PersonaPlex-RL, Moshika-RL and VoiceChat 11B run on 80 ms frames.",
     "(delegation): the model's official delegation mode; the voice model hands hard questions to a backend LLM "
     "(DeepSeek V4.1 Flash) and speaks the answer.",
     "BBA: LLM judge on the reply transcript. AudioMC: Audio MultiChallenge APR, DeepSeek V4.1 Flash judge with the "
@@ -80,6 +112,10 @@ DUPLEX_NOTES = [
     "PersonaPlex 7B, PersonaPlex-RL, Moshika-RL: an extra rule reads spoken option answers for MMAU, MMAR and MMSU. "
     "VoiceChat 11B: MMAU-Pro open questions add \"Answer the question in one short sentence.\"",
 ]
+FISH_RT_NOTE = (
+    "Fish Audio Realtime1-Mini (this package): the hosted real-time API run with configs/duplex/fish_realtime.yaml; "
+    "means of the runs with 95% bootstrap intervals over items. The hosted system now includes the Fish Audio Live 3 "
+    "voice layer, so this row measures a different system from the December 11-12 row above.")
 
 
 def one_decimal(value: float) -> str:
@@ -143,39 +179,6 @@ def collect(out: Path, with_ci: bool = True) -> Dict[str, Any]:
     return settings
 
 
-def _mean(entry: Dict[str, Any], benches: List[str]) -> float:
-    return sum(entry["benches"][b]["mean"] for b in benches) / len(benches)
-
-
-def best_settings(settings: Dict[str, Any], table: str) -> List[Dict[str, Any]]:
-    """Per model: the setting with the best mean over the six benchmarks every candidate setting has."""
-    by_model: Dict[str, List[str]] = {}
-    for sid, entry in settings.items():
-        if entry["config"].get("table") == table and entry["config"].get("in_tables", True) and entry["benches"]:
-            by_model.setdefault(entry["config"]["name"], []).append(sid)
-    picks = []
-    for name, sids in by_model.items():
-        shared = [b for b in BENCHES if all(b in settings[s]["benches"] for s in sids)]
-        if not shared:
-            continue
-        if len(shared) < len(BENCHES):
-            logger.warning("%s: settings compared on %s only (not every candidate has all six)", name, shared)
-        best = max(sids, key=lambda s: _mean(settings[s], shared))
-        picks.append({"name": name, "setting": best, "entry": settings[best],
-                      "candidates": {s: round(_mean(settings[s], shared), 2) for s in sids}, "compared_on": shared})
-    return picks
-
-
-def _sort_mean(entry: Dict[str, Any], columns: List[str]) -> float:
-    present = [b for b in columns if b in entry["benches"]]
-    return _mean(entry, present) if present else float("-inf")
-
-
-def _cell(entry: Dict[str, Any], bench: str) -> str:
-    result = entry["benches"].get(bench)
-    return one_decimal(result["mean"]) if result else "–"
-
-
 def _cell_ci(entry: Dict[str, Any], bench: str) -> str:
     """Mean with its 95% interval when there is more than one run, as the technical report prints its row."""
     result = entry["benches"].get(bench)
@@ -187,12 +190,18 @@ def _cell_ci(entry: Dict[str, Any], bench: str) -> str:
     return one_decimal(result["mean"])
 
 
-def measured_thinker(settings: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The open Thinker run with this package (a setting marked measured_fish_row), if it has any results."""
+def measured(settings: Dict[str, Any], table: str, columns: List[str]) -> Optional[Dict[str, Any]]:
+    """The Fish setting of ``table`` run with this package (marked measured_fish_row), if it has any results."""
     for sid, entry in sorted(settings.items()):
-        if entry["config"].get("measured_fish_row") and any(b in entry["benches"] for b in OFFLINE_COLUMNS):
+        cfg = entry["config"]
+        if cfg.get("measured_fish_row") and cfg.get("table") == table and any(b in entry["benches"] for b in columns):
             return {"setting": sid, "entry": entry}
     return None
+
+
+def _runs_label(entry: Dict[str, Any]) -> str:
+    runs = max(r.get("runs", 1) for r in entry["benches"].values())
+    return f"{runs} run{'s' if runs > 1 else ''}"
 
 
 def _md_table(header: List[str], rows: List[List[str]]) -> str:
@@ -202,48 +211,34 @@ def _md_table(header: List[str], rows: List[List[str]]) -> str:
 
 
 def tables(settings: Dict[str, Any]) -> Dict[str, Any]:
-    offline = best_settings(settings, "offline")
-    duplex = best_settings(settings, "duplex")
-    mark = lambda cfg: O if cfg.get("weights", "open") == "open" else C  # noqa: E731
+    thinker = measured(settings, "offline", OFFLINE_COLUMNS)
+    fish_rt = measured(settings, "duplex", DUPLEX_COLUMNS)
 
     header1 = ["Model", "MMAU test-mini ↑", "MMSU ↑", "MMAR ↑", "BBA ↑", "Source"]
     rows1 = [[f"**{FISH_OFFLINE[0]}{FISH_OFFLINE[1]}**", *FISH_OFFLINE[2:]]]
-    thinker = measured_thinker(settings)
     if thinker:
-        runs = max(r.get("runs", 1) for r in thinker["entry"]["benches"].values())
         rows1.append([f"**Realtime1-Mini-Thinker{O} (this package)**",
                       *(_cell_ci(thinker["entry"], b) for b in OFFLINE_COLUMNS),
-                      f"Ours (this package, {runs} run{'s' if runs > 1 else ''})"])
+                      f"Ours (this package, {_runs_label(thinker['entry'])})"])
     for group, title in (("similar", "Open models of similar or smaller size"), ("larger", "Larger or proprietary models")):
         rows1.append([f"*{title}*", "", "", "", "", ""])
         rows1 += [[f"{r[0]}{r[1]}", *r[2:]] for r in REPORTED[group]]
-        ours = [p for p in offline if p["entry"]["config"].get("size_group", "similar") == group]
-        ours.sort(key=lambda p: -_sort_mean(p["entry"], OFFLINE_COLUMNS))
-        rows1 += [[f"{p['name']}{mark(p['entry']['config'])}", *(_cell(p["entry"], b) for b in OFFLINE_COLUMNS),
-                   "Ours (evaluated)"] for p in ours]
+        rows1 += [[f"{r[0]}{r[1]}", *r[2:], "Ours (evaluated)"] for r in OURS_OFFLINE[group]]
 
     header2 = ["Model", *(f"{LABELS[b]} ↑" for b in DUPLEX_COLUMNS)]
-    highlight = [p for p in duplex if p["entry"]["config"].get("highlight")]
-    others = sorted((p for p in duplex if not p["entry"]["config"].get("highlight")),
-                    key=lambda p: -_sort_mean(p["entry"], DUPLEX_COLUMNS))
     rows2 = []
-    for p in highlight + others:
-        cfg = p["entry"]["config"]
-        label = f"{p['name']}{mark(cfg)}" + (" (delegation)" if cfg.get("delegation") else "")
-        rows2.append([f"**{label}**" if cfg.get("highlight") else label, *(_cell(p["entry"], b) for b in DUPLEX_COLUMNS)])
+    for i, (name, weights, delegation, *cells) in enumerate(DUPLEX):
+        label = f"{name}{weights}" + (" (delegation)" if delegation else "")
+        rows2.append([f"**{label}**" if i == 0 else label, *cells])
+        if i == 0 and fish_rt:
+            rows2.append([f"**{name}{weights} (this package, {_runs_label(fish_rt['entry'])})**",
+                          *(_cell_ci(fish_rt["entry"], b) for b in DUPLEX_COLUMNS)])
 
     markdown = "\n\n".join([
         "## Table 1. Offline audio understanding (whole clip in, text out; no turn detection)",
         _md_table(header1, rows1), *OFFLINE_NOTES, *([THINKER_NOTE] if thinker else []),
         "## Table 2. Full-duplex voice agents (audio streamed at real-time speed)",
-        _md_table(header2, rows2), *DUPLEX_NOTES])
-    as_json = {
-        "fish_thinker": ({"setting": thinker["setting"], **{b: thinker["entry"]["benches"].get(b) for b in BENCHES}}
-                         if thinker else None),
-        "offline": [{"model": p["name"], "setting": p["setting"], "candidates": p["candidates"],
-                     **{b: p["entry"]["benches"].get(b) for b in BENCHES}} for p in offline],
-        "duplex": [{"model": p["name"], "setting": p["setting"], "candidates": p["candidates"],
-                    "delegation": bool(p["entry"]["config"].get("delegation")),
-                    **{b: p["entry"]["benches"].get(b) for b in BENCHES}} for p in duplex],
-    }
+        _md_table(header2, rows2), *DUPLEX_NOTES, *([FISH_RT_NOTE] if fish_rt else [])])
+    pick = lambda m: {"setting": m["setting"], **{b: m["entry"]["benches"].get(b) for b in BENCHES}} if m else None  # noqa: E731
+    as_json = {"fish_thinker": pick(thinker), "fish_realtime": pick(fish_rt)}
     return {"markdown": markdown, "json": as_json}

@@ -1,18 +1,14 @@
-"""Model configs: one YAML file per model setting under ``configs/``.
+"""Model configs: one YAML file per Fish setting under ``configs/``.
 
-    name: MiniCPM-o 4.5            # the model's row in the tables
-    setting: minicpmo45_offline_greedy  # informational; the setting id is the file name
+    name: Fish Audio Realtime1-Mini-Thinker  # the model's name in the tables
+    setting: fish_thinker           # informational; the setting id is the file name
     table: offline | duplex         # which table the setting belongs to
     weights: open | commercial      # the O / C mark
-    delegation: false               # duplex only: the model's official delegation mode
-    spoken_choice_rule: false       # read options named inside spoken sentences (Moshi-family models only)
+    measured_fish_row: true         # report: add this setting's measured row to its table
     mmau_pro: {multi_audio: concat, open_answer_suffix: null}
-    size_group: similar | larger    # offline only: Table 1's group
-    highlight: false                # duplex only: listed first, in bold
-    in_tables: true                 # false: scored and reported, but not a table row
     choice_headline: post           # judge: MMAU and MMAR graded by the LLM judge (the technical report's protocol)
     final_errors: <regex>           # errors kept as final answers on resume (default in runner.py)
-    client: {type: openai_chat | fish_realtime | moss_live | higgs_realtime, ...}
+    client: {type: openai_chat | fish_realtime, ...}
 
 Strings may reference the environment as ``${VAR}`` or ``${VAR:-default}``; an unset variable without a default
 is an error when the client starts, not when the file is read (``report`` never needs keys).
@@ -60,8 +56,6 @@ def load_model_config(path: Path) -> Dict[str, Any]:
     if config["table"] not in ("offline", "duplex"):
         raise ValueError(f"{path}: table must be offline or duplex")
     config.setdefault("weights", "open")
-    config.setdefault("delegation", False)
-    config.setdefault("spoken_choice_rule", False)
     config.setdefault("mmau_pro", {})
     config["path"] = str(path)
     return config
