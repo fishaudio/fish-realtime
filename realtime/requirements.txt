@@ -1,0 +1,9 @@
+aiohttp>=3.10
+av
+numpy
+soxr
+# the turn detector (atd_server) runs the code of its model repository, which needs
+torch
+transformers>=5.14,<5.20
+safetensors
+huggingface_hub

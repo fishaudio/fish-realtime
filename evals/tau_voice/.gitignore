@@ -1,0 +1,7 @@
+# your API keys: never commit this file
+config.env
+# the two releases of tau2-bench, and what the runs write
+/tau2/
+/results/
+__pycache__/
+.pytest_cache/
