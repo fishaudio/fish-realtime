@@ -92,7 +92,7 @@ class Stream:
         self.adapter, self.rid = adapter, f"tws-{uuid.uuid4().hex}"
         self.ids: list[int] = []
         self.finished = False
-        self._backend_done = False  # True only after clean engine terminal frame ([DONE] / finish_reason)
+        self._backend_done = False  # True once no backend request is still running
         self.ended_at: float | None = None
         self.length_cut = False
         self.error: str | None = None
@@ -131,9 +131,9 @@ class Stream:
             t.add_done_callback(self.adapter._abort_tasks.discard)
 
     async def _start(self, payload: dict) -> None:
-        if self.aborted:
+        if self.aborted or self.adapter._closed:
             self._backend_done = True
-            self._mark_finished()
+            self._mark_finished(error=None if self.aborted else "adapter closed")
             return
         self._task = asyncio.create_task(self._read(payload))
         self._task.add_done_callback(self._on_task_done)
@@ -328,9 +328,8 @@ class RemoteSession:
         stream = Stream(self.adapter, list(self.ids), list(self.audio), 0.0, max_new_tokens=1)
         try:
             return stream.get(0, check)
-        except BaseException:
+        finally:
             stream.abort(join_timeout=1.0)
-            raise
 
     def ready(self) -> int:
         """Ids the stream has delivered beyond this context, now (no waiting, no new request)."""
@@ -424,10 +423,10 @@ class RemoteAdapter(ModelAdapter):
         coro.close()
         return False
 
-    async def _shutdown_async(self) -> None:
+    async def _shutdown_async(self, active: list[Stream]) -> None:
         with self._lock:
-            active = list(self._active_streams)
-        for stream in active:
+            streams = list(dict.fromkeys([*active, *self._active_streams]))
+        for stream in streams:
             with stream.cond:
                 if not stream.aborted and stream.error is None:
                     stream.error = "adapter closed"
@@ -456,7 +455,7 @@ class RemoteAdapter(ModelAdapter):
             self._closed = True
             active = list(self._active_streams)
         if self._loop.is_running():
-            fut = asyncio.run_coroutine_threadsafe(self._shutdown_async(), self._loop)
+            fut = asyncio.run_coroutine_threadsafe(self._shutdown_async(active), self._loop)
             try:
                 fut.result(timeout=5.0)
             except Exception:  # noqa: BLE001

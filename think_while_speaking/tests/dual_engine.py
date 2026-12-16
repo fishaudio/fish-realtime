@@ -44,11 +44,12 @@ class FakeEngine:
     """Greedy streams of ``model._next`` over the request's ids, one id per SSE event."""
 
     def __init__(self, model, delay: float = 0.0005, abort_after: int | None = None,
-                 cumulative: bool = False, stall: bool = False,
-                 truncate_after: int | None = None, stall_after_finish: bool = False) -> None:
+                 cumulative: bool = False, stall: bool = False, truncate_after: int | None = None,
+                 stall_after_finish: bool = False, stall_without_finish: bool = False) -> None:
         self.model, self.delay, self.abort_after = model, delay, abort_after
         self.cumulative, self.stall = cumulative, stall
-        self.truncate_after, self.stall_after_finish = truncate_after, stall_after_finish
+        self.truncate_after, self.stall_after_finish, self.stall_without_finish = (
+            truncate_after, stall_after_finish, stall_without_finish)
         self.requests: list[dict] = []
         self.aborted: set[str] = set()
         self.open: set[str] = set()
@@ -82,7 +83,7 @@ class FakeEngine:
                         token = int(engine.model._next(ids).argmax())
                         stop = token in params["stop_token_ids"]
                         last = stop or n == params["max_new_tokens"] - 1
-                        meta: dict = {"finish_reason": {"type": "stop" if stop else "length"}} if last else {}
+                        meta: dict = {"finish_reason": {"type": "stop" if stop else "length"}} if (last and not engine.stall_without_finish) else {}
                         if engine.abort_after is not None and n == engine.abort_after:
                             token, meta = None, {"finish_reason": {"type": "abort", "message": "scheduler full"}}
                         if token is not None:
@@ -95,6 +96,9 @@ class FakeEngine:
                         event = {"output_ids": out_ids, "meta_info": meta}
                         self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
                         self.wfile.flush()
+                        if engine.stall_without_finish:
+                            engine._release_stall.wait(10.0)
+                            return
                         time.sleep(engine.delay)
                         if engine.truncate_after is not None and n + 1 >= engine.truncate_after:
                             return
@@ -414,16 +418,15 @@ def check_cumulative_and_stalled_abort() -> dict:
         adapter2.close()
         stalled.close()
 
-    # Premature HTTP EOF without [DONE] or finish_reason raises and aborts backend
+    # Premature HTTP EOF without [DONE] or finish_reason raises (on any read) and aborts backend
     trunc = FakeEngine(TapeThinker(TAPE), truncate_after=1)
     ad_t = RemoteAdapter(trunc.url, TapeThinker(TAPE), timeout=5.0)
     try:
         st = ad_t.new_session()
         st.feed_text("hi")
-        assert st.choose(0.0) is not None
-        st.feed_ids([st.choose(0.0)])
         try:
-            st.choose(0.0)
+            for _ in range(3):
+                st.feed_ids([st.choose(0.0)])
             raise AssertionError("expected premature EOF error")
         except RuntimeError as exc:
             assert "terminal" in str(exc) or "failed" in str(exc), exc
@@ -452,8 +455,26 @@ def check_cumulative_and_stalled_abort() -> dict:
         hang._release_stall.set()
         ad_h.close()
         hang.close()
+
+    # once() cleans up its temporary stream even when server stalls without terminal frame after token 0
+    once_eng = FakeEngine(TapeThinker(TAPE), stall_without_finish=True)
+    ad_o = RemoteAdapter(once_eng.url, TapeThinker(TAPE), timeout=30.0)
+    try:
+        so = ad_o.new_session()
+        so.feed_text("hi")
+        t_once = time.monotonic()
+        assert so.once() is not None
+        once_dt = time.monotonic() - t_once
+        deadline = time.monotonic() + 2.0
+        while not once_eng.aborted and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert once_dt < 1.5 and once_eng.aborted and not ad_o._active_streams, (once_dt, once_eng.aborted)
+    finally:
+        once_eng._release_stall.set()
+        ad_o.close()
+        once_eng.close()
     return {"cumulative": "ok", "stalled_abort_s": round(elapsed, 3), "immediate_abort_s": round(imm, 3),
-            "post_finish_stall_s": round(hang_dt, 3)}
+            "post_finish_stall_s": round(hang_dt, 3), "once_stall_s": round(once_dt, 3)}
 
 
 def _capture(fn, out: list) -> None:
