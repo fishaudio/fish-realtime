@@ -362,11 +362,29 @@ def check_cumulative_and_stalled_abort() -> dict:
         sess.close()
         elapsed = time.monotonic() - t0
         assert elapsed < 1.5, f"stalled stream close took {elapsed:.2f}s"
+
+        # Immediate pump() + close() race: must not wait out the 2 s join timeout
+        sess2 = adapter2.new_session()
+        sess2.feed_text("hi")
+        sess2.pump(0.0)
+        t1 = time.monotonic()
+        sess2.close()
+        imm = time.monotonic() - t1
+        assert imm < 0.5, f"immediate abort waited {imm:.2f}s"
+
+        # Closing adapter with an active stream drains /abort_request to the server
+        before_aborts = len(stalled.aborted)
+        sess3 = adapter2.new_session()
+        sess3.feed_text("hi")
+        sess3.pump(0.0)
+        time.sleep(0.05)
+        adapter2.close()
+        assert len(stalled.aborted) > before_aborts, "adapter.close() did not drain backend abort"
     finally:
         stalled._release_stall.set()
         adapter2.close()
         stalled.close()
-    return {"cumulative": "ok", "stalled_abort_s": round(elapsed, 3)}
+    return {"cumulative": "ok", "stalled_abort_s": round(elapsed, 3), "immediate_abort_s": round(imm, 3)}
 
 
 def main() -> None:

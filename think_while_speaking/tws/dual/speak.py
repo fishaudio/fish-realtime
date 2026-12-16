@@ -73,6 +73,8 @@ def completes_boundary(detokenize: Callable[[Sequence[int]], str], ids: Sequence
     before = detokenize(ids[:-1]).rstrip("�")
     text = detokenize(ids).rstrip("�")
     new = text[len(before):] if text.startswith(before) else text[-1:]
+    if "," in marks and len(before) >= 2 and before[-1] == "," and before[-2].isdigit() and new and not new[0].isdigit():
+        return True
     return last_mark(new, before, marks) > 0
 
 
@@ -102,9 +104,19 @@ def close_session(session) -> None:
 def last_mark(text: str, before: str, marks: str) -> int:
     """Index just after the last mark in ``text`` (0 if none); ``before`` precedes it."""
     cut = 0
+    full = before + text
+    off = len(before)
     for i, ch in enumerate(text):
-        if ch in marks or (ch == "." and not (before + text[:i])[-1:].isdigit()):
-            cut = i + 1
+        if ch not in marks and ch != ".":
+            continue
+        prev_digit = off + i > 0 and full[off + i - 1].isdigit()
+        if ch == "." and prev_digit:
+            continue
+        if ch == "," and prev_digit:
+            nxt = text[i + 1] if i + 1 < len(text) else ""
+            if not nxt or nxt.isdigit():
+                continue  # hold back at "3," until next char proves it isn't a number like "3,000"
+        cut = i + 1
     return cut
 
 

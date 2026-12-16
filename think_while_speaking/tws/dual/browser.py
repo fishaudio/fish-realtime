@@ -179,10 +179,12 @@ class BrowserPlayer(PCMPlayer):
                 break
             if head.offset == 0 and head.first:
                 self.spans.append({"generation": g, "segment": head.segment_id,
-                                   "start": self.cursor, "end": None, "cut": False})
-            self.timeline.write(1, self.cursor, head.pcm[head.offset: head.offset + n])
+                                   "start": self.cursor, "end": None, "cut": False, "intervals": []})
+            t0 = self.cursor
+            self.timeline.write(1, t0, head.pcm[head.offset: head.offset + n])
             head.offset += n
             self.cursor += n / RATE
+            self._record_interval(self.spans[-1], t0, self.cursor)
             new[g] -= n
             self.done[g] += n
             self.consumed[g] = self.done[g] / RATE

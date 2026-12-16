@@ -76,14 +76,34 @@ def run_wav(adapter, config, speech, audio: np.ndarray, out: Path, atd: ATDTurnT
     live = LiveSession(adapter, config, speech, clock, turntaking=atd)
     if atd is not None:
         atd.answering = live.replying
-    clips = [Clip(np.asarray(audio, dtype=np.float32), at=0.32)]
+    mic = FileMic([Clip(np.asarray(audio, dtype=np.float32), at=0.32)])
     if barge_audio is not None:
-        clips.append(Clip(
+        barge_clip = Clip(
             np.asarray(barge_audio, dtype=np.float32),
             when=lambda: (live.active is not None and live.active != live.draft
                           and live.player.consumed.get(live.active, 0.0) >= barge_after),
-        ))
-    until = live.run(FileMic(clips), max_seconds=180.0)
+        )
+        mic.pending.append(barge_clip)
+        # Drop an unreachable barge-in clip if a committed turn finishes before reaching barge_after.
+        orig_end = live._maybe_finish
+        orig_term = live._end
+
+        def _drop_unreachable() -> None:
+            if any(s in ("done", "failed") for s in live.status.values()):
+                mic.pending[:] = [c for c in mic.pending if c is not barge_clip]
+
+        def _watch_finish() -> None:
+            orig_end()
+            _drop_unreachable()
+
+        def _watch_end(g: int, status: str) -> None:
+            orig_term(g, status)
+            if status != "withdrawn":
+                _drop_unreachable()
+
+        live._maybe_finish = _watch_finish
+        live._end = _watch_end
+    until = live.run(mic, max_seconds=180.0)
     report = live.save(out, until)
     times = {g: turn_latency(live.events, report["spans"], g) for g in report["turns"]}
     if atd is not None:
@@ -137,10 +157,10 @@ def main() -> None:
             args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text, args.tts_key_env, args.fish_key_file
         )
 
-    warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
-    if atd is not None:
-        atd.wait_ready()
     try:
+        warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
+        if atd is not None:
+            atd.wait_ready()
         summary = run_wav(adapter, config, speech, audio, Path(args.out), atd=atd, barge_audio=barge)
     finally:
         if atd is not None:

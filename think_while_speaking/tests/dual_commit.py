@@ -240,6 +240,8 @@ def check_cancel_in_forward() -> dict:
 
 def check_spoken_v2_edges() -> dict:
     """SpokenText(spoken_v2=True) table rows, alignment colons, literal pipes, and long emphasis."""
+    from tws.dual.speak import SEGMENT_PUNCT, completes_boundary, last_mark
+
     def run_both(text: str, hold: int = 48) -> str:
         s1 = SpokenText(hold, spoken_v2=True)
         whole = s1.push(text) + s1.finish(drop_unclosed_double=True)
@@ -250,12 +252,28 @@ def check_spoken_v2_edges() -> dict:
 
     assert run_both("答案是 |x| = 3。") == "答案是 |x| = 3。"
     assert run_both("|-1| 等于 1") == "|-1| 等于 1"
+    assert run_both("|x| + |y|") == "|x| + |y|"
+    assert run_both("|x|+|y|≥|x+y|") == "|x|+|y|≥|x+y|"
     assert run_both("| 苹果 | 3元 |\n|---|---|\n| 香蕉 | 5元 |") == "苹果，3元，香蕉，5元"
     assert run_both("|Name|Value|\n|---|---|\n|Foo|Bar|") == "Name, Value, Foo, Bar"
+    assert run_both("| Solo |\n|---|\n| One |") == "Solo, One"
+    long_body = "|A|B|\n|---|---|\n|" + "x" * 200 + "|Y|\n"
+    assert run_both(long_body) == "A, B, " + "x" * 200 + ", Y, "
+    run_both("|" + "a" * 260 + "|B|\n|---|---|\n")  # chunk-invariance beyond header cap
     assert run_both(":--- | ---:\nHello.") == "Hello."
     assert run_both("***abc***.", hold=2) == "abc."
     assert run_both("**abc**.", hold=2) == "abc."
-    return {"spoken_v2_edges": 7}
+    # Thousand-separator commas inside numbers must not cut clauses or A calls
+    assert last_mark("The total is 3,", "", SEGMENT_PUNCT) == 0
+    assert last_mark("The total is 3,000", "", SEGMENT_PUNCT) == 0
+    assert last_mark("The total is 3,000 dollars,", "", SEGMENT_PUNCT) == len("The total is 3,000 dollars,")
+    assert last_mark("总共是 12,500 元，", "", SEGMENT_PUNCT) == len("总共是 12,500 元，")
+    tok = lambda s: list(s.encode())
+    detok = lambda ids: bytes(ids).decode(errors="replace")
+    assert not completes_boundary(detok, tok("total 3,"))
+    assert not completes_boundary(detok, tok("total 3,0"))
+    assert completes_boundary(detok, tok("total 3, "))
+    return {"spoken_v2_edges": 12, "number_commas": "ok"}
 
 
 def main() -> None:

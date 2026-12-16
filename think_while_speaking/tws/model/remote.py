@@ -12,11 +12,12 @@ only. ``close`` cancels the stream task immediately and aborts the backend reque
 
 Both incremental-delta and stock cumulative SGLang ``output_ids`` SSE payloads are supported:
 when ``meta_info.completion_tokens`` is present, incremental vs. cumulative framing is
-disambiguated explicitly and mismatched lengths raise an error.
+disambiguated explicitly and mismatched lengths raise an error; when absent, frames are treated
+as incremental deltas.
 
 All HTTP requests reuse one ``aiohttp.ClientSession`` (HTTP keep-alive) on a dedicated background
-event-loop thread so aborting a stalled stream cancels its socket read immediately instead of
-waiting for the read timeout.
+event-loop thread (synchronized to be running before ``__init__`` returns) so aborting a stalled
+stream cancels its socket read immediately and adapter shutdown drains in-flight backend aborts.
 """
 
 from __future__ import annotations
@@ -42,22 +43,20 @@ def audio_ids(frames: int) -> int:
 
 
 def extract_delta(existing: Sequence[int], out: Sequence[int], completion_tokens: int | None) -> list[int]:
-    """Extract newly generated token ids from either incremental or cumulative SGLang SSE frames."""
+    """Extract newly generated token ids from incremental or cumulative SGLang SSE frames."""
     if not out:
         return []
+    if completion_tokens is None:
+        return list(out)
     n_have, n_out = len(existing), len(out)
-    if completion_tokens is not None:
-        if n_have + n_out == completion_tokens:
-            return list(out)
-        if n_out == completion_tokens and n_out >= n_have and list(out[:n_have]) == list(existing):
-            return list(out[n_have:])
-        raise RuntimeError(
-            f"engine stream output_ids mismatch: len(output_ids)={n_out}, have={n_have}, "
-            f"completion_tokens={completion_tokens}"
-        )
-    if n_have and n_out > n_have and list(out[:n_have]) == list(existing):
+    if n_have + n_out == completion_tokens:
+        return list(out)
+    if n_out == completion_tokens and n_out >= n_have and list(out[:n_have]) == list(existing):
         return list(out[n_have:])
-    return list(out)
+    raise RuntimeError(
+        f"engine stream output_ids mismatch: len(output_ids)={n_out}, have={n_have}, "
+        f"completion_tokens={completion_tokens}"
+    )
 
 
 class CheckpointText:
@@ -118,6 +117,7 @@ class Stream:
         self.length_cut = False
         self.error: str | None = None
         self.aborted = False
+        self._abort_sent = False
         self.cond = threading.Condition()
         self._done_ev = threading.Event()
         self._task: asyncio.Task | None = None
@@ -130,14 +130,37 @@ class Stream:
                 {"shape": list(f.shape), "dtype": "float32",
                  "data": base64.b64encode(f.float().contiguous().numpy().tobytes()).decode()} for f in audio]
         adapter.streams_started += 1
-        if adapter._closed:
-            self.finished, self.error = True, "adapter closed"
-            self._done_ev.set()
-        else:
-            adapter._schedule(self._start(payload))
+        if not adapter._schedule(self._start(payload)):
+            self._mark_finished(error="adapter closed")
+
+    def _mark_finished(self, error: str | None = None) -> None:
+        with self.cond:
+            if error and not self.aborted and self.error is None:
+                self.error = error
+            if not self.finished:
+                self.finished, self.ended_at = True, time.monotonic()
+            self.cond.notify_all()
+        self._done_ev.set()
 
     async def _start(self, payload: dict) -> None:
+        if self.aborted:
+            self._mark_finished()
+            return
+        self.adapter._active_streams.add(self)
         self._task = asyncio.create_task(self._read(payload))
+        self._task.add_done_callback(self._on_task_done)
+
+    def _on_task_done(self, task: asyncio.Task) -> None:
+        self.adapter._active_streams.discard(self)
+        err = None
+        if task.cancelled():
+            if not self.aborted:
+                err = "adapter closed"
+        else:
+            exc = task.exception()
+            if exc is not None and not self.aborted:
+                err = f"{type(exc).__name__}: {exc}"
+        self._mark_finished(error=err)
 
     async def _read(self, payload: dict) -> None:
         try:
@@ -160,15 +183,14 @@ class Stream:
                 if buf and not self.aborted:
                     self._handle_line(buf.rstrip(b"\r"))
         except asyncio.CancelledError:
-            pass
+            if not self.aborted:
+                self._mark_finished(error="adapter closed")
+            raise
         except Exception as e:
             if not self.aborted:
-                self.error = f"{type(e).__name__}: {e}"
+                self._mark_finished(error=f"{type(e).__name__}: {e}")
         finally:
-            with self.cond:
-                self.finished, self.ended_at = True, time.monotonic()
-                self.cond.notify_all()
-            self._done_ev.set()
+            self._mark_finished()
 
     def _handle_line(self, line: bytes) -> None:
         if not line.startswith(b"data: ") or line == b"data: [DONE]":
@@ -200,24 +222,35 @@ class Stream:
             return self.ids[i] if i < len(self.ids) else None
 
     def abort(self, join_timeout: float = 0.0) -> None:
-        """Cancel the local stream immediately and ask the engine to abort ``rid``."""
-        if not self.aborted:
-            self.aborted = True
-            with self.cond:
+        """Cancel the local stream immediately and ask the engine to abort ``rid`` if unfinished."""
+        need_abort = False
+        with self.cond:
+            if not self.aborted:
+                self.aborted = True
+                need_abort = not self.finished
                 self.cond.notify_all()
-            self.adapter._schedule(self._abort_async())
+        if need_abort:
+            if not self.adapter._schedule(self._abort_async()):
+                self._mark_finished()
         if join_timeout > 0:
             self._done_ev.wait(timeout=join_timeout)
 
     async def _abort_async(self) -> None:
+        was_finished = self.finished
         if self._task is not None and not self._task.done():
             self._task.cancel()
-        await self._post_abort()
+        else:
+            self._mark_finished()
+        if not was_finished and not self._abort_sent:
+            self._abort_sent = True
+            t = asyncio.create_task(self._post_abort())
+            self.adapter._abort_tasks.add(t)
+            t.add_done_callback(self.adapter._abort_tasks.discard)
 
     async def _post_abort(self) -> None:
         try:
             http = await self.adapter._ensure_http()
-            timeout = aiohttp.ClientTimeout(total=5.0, sock_connect=3.0)
+            timeout = aiohttp.ClientTimeout(total=3.0, sock_connect=2.0)
             for attempt in range(2):
                 async with http.post(self.adapter.url + "/abort_request", json={"rid": self.rid},
                                      timeout=timeout) as r:
@@ -242,7 +275,6 @@ class RemoteSession:
         self.stream: Stream | None = None
         self.base = 0  # context length when the stream started
 
-    # ---- context
     @property
     def length(self) -> int:
         return len(self.ids)
@@ -282,7 +314,6 @@ class RemoteSession:
     def token_ids(self) -> list[int]:
         return list(self.ids)
 
-    # ---- decoding
     def choose(self, temperature: float, check: Callable[[], None] = lambda: None) -> int:
         """The next id of this context (not fed); the turn end if the stream ended without one."""
         while True:
@@ -291,14 +322,13 @@ class RemoteSession:
             token = self.stream.get(len(self.ids) - self.base, check)
             if token is not None or not self.stream.length_cut:
                 return self.adapter.special.im_end if token is None else token
-            if not self.stream.ids:  # cut at the length cap with nothing generated: no progress
+            if not self.stream.ids:
                 raise RuntimeError("engine stream ended at its length cap without a token")
-            self.stream = None  # the engine's length cap, not the model: go on from the context
+            self.stream = None
             check()
 
     def once(self, check: Callable[[], None] = lambda: None) -> int | None:
-        """The next id of this context from a one-token greedy request of its own (the session
-        is not changed); None if the request ended without one (a stop id)."""
+        """The next id of this context from a one-token greedy request of its own."""
         stream = Stream(self.adapter, list(self.ids), list(self.audio), 0.0, max_new_tokens=1)
         try:
             return stream.get(0, check)
@@ -315,7 +345,7 @@ class RemoteSession:
             return max(0, len(s.ids) - (len(self.ids) - self.base))
 
     def pump(self, temperature: float, check: Callable[[], None] = lambda: None) -> bool:
-        """Non-blockingly ensure a stream is running: start one if absent, or continue one cut at ``max_new_tokens``."""
+        """Non-blockingly ensure a stream is running: start one if absent, or continue one cut at cap."""
         s = self.stream
         if s is not None:
             with s.cond:
@@ -337,7 +367,6 @@ class RemoteSession:
             self.stream.abort(join_timeout=2.0)
             self.stream = None
 
-    # ---- copies (ids only; the stream stays with this session)
     def fork(self) -> "RemoteSession":
         return RemoteSession(self.adapter, self.ids, self.audio)
 
@@ -362,28 +391,42 @@ class RemoteAdapter(ModelAdapter):
         self.url, self.text, self.max_new_tokens, self.timeout = url.rstrip("/"), text, max_new_tokens, timeout
         self.special, self.vocab_size = text.special, text.vocab_size
         self.hidden_size = getattr(text, "hidden_size", 0)
-        self.tokenizer = getattr(text, "tokenizer", None)  # answer.Vocab reads the byte table from it
-        self.token_to_id = getattr(text, "token_to_id", {})  # the mock's registered tokens
+        self.tokenizer = getattr(text, "tokenizer", None)
+        self.token_to_id = getattr(text, "token_to_id", {})
         self.unused_ids = getattr(text, "unused_ids", ())
         self.streams_started = self.restarts = 0
         self._closed = False
         self._http: aiohttp.ClientSession | None = None
+        self._active_streams: set[Stream] = set()
+        self._abort_tasks: set[asyncio.Task] = set()
         self._loop = asyncio.new_event_loop()
+        ready = threading.Event()
+        self._loop.call_soon(ready.set)
         self._thread = threading.Thread(target=self._loop.run_forever, name="remote-http", daemon=True)
         self._thread.start()
+        ready.wait(timeout=5.0)
 
     async def _ensure_http(self) -> aiohttp.ClientSession:
         if self._http is None or self._http.closed:
             self._http = aiohttp.ClientSession()
         return self._http
 
-    def _schedule(self, coro) -> None:
+    def _schedule(self, coro) -> bool:
         if not self._closed and self._loop.is_running():
             asyncio.run_coroutine_threadsafe(coro, self._loop)
-        else:
-            coro.close()
+            return True
+        coro.close()
+        return False
 
     async def _shutdown_async(self) -> None:
+        for stream in list(self._active_streams):
+            stream.aborted = True
+            await stream._abort_async()
+        if self._abort_tasks:
+            try:
+                await asyncio.wait_for(asyncio.gather(*list(self._abort_tasks), return_exceptions=True), timeout=3.0)
+            except asyncio.TimeoutError:
+                pass
         current = asyncio.current_task()
         pending = [t for t in asyncio.all_tasks(self._loop) if t is not current and not t.done()]
         for t in pending:

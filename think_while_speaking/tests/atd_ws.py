@@ -9,6 +9,7 @@ import asyncio
 import json
 import threading
 
+import aiohttp
 import numpy as np
 from aiohttp import WSMsgType, web
 
@@ -244,6 +245,8 @@ def check_stt_ready_timeout() -> dict:
                 client.feed(bytes(stt_mod.CHUNK_BYTES))  # exceeds MAX_PENDING_CHUNKS
             await asyncio.wait_for(client._done.wait(), 3.0)
             assert client.status == "failed" and client._q.qsize() <= stt_mod.MAX_PENDING_CHUNKS
+            assert client._dropped_ms == 50 * 100, client._dropped_ms  # 50 evicted 100 ms chunks
+            assert client._shift(250) == 5250
             assert events and events[0][0] == "failed", events
             return events[0][2]
         finally:
@@ -254,8 +257,94 @@ def check_stt_ready_timeout() -> dict:
     return {"stt_timeout": asyncio.run(run())}
 
 
+def check_atd_internal_timeout_and_timing() -> dict:
+    """Real ATDTurnTaking internal connect timeout keeps VoiceService idle; underrun gaps & unreachable barge."""
+    import socket
+    import tempfile
+    import time
+    from pathlib import Path
+    from tws.dual.config import load_dual
+    from tws.dual.demo import run_wav, silent_speech
+    from tws.dual.media import PCMPlayer, RATE, Timeline
+    from tws.dual.timing import turn_latency
+    from tws.dual.web import VoiceService, make_app
+    from tests.dual_stream import ScriptedThinker
+
+    # 1. Slow TCP socket that accepts but never upgrades HTTP/WS -> ATDTurnTaking internal timeout -> service stays idle
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+    port = srv.getsockname()[1]
+    accepted: list[socket.socket] = []
+
+    def accept_forever():
+        try:
+            while True:
+                c, _ = srv.accept()
+                accepted.append(c)
+        except OSError:
+            pass
+
+    threading.Thread(target=accept_forever, daemon=True).start()
+    atd = ATDTurnTaking(f"ws://127.0.0.1:{port}/v1/atd/session", timeout=0.3)
+
+    async def check_service() -> str:
+        with tempfile.TemporaryDirectory() as root:
+            svc = VoiceService(lambda *a: None, atd, root, reset_timeout=5.0)
+            runner = web.AppRunner(make_app(svc))
+            await runner.setup()
+            site = web.TCPSite(runner, "127.0.0.1", 0)
+            await site.start()
+            wport = site._server.sockets[0].getsockname()[1]
+            try:
+                async with aiohttp.ClientSession() as http:
+                    ws = await http.ws_connect(f"http://127.0.0.1:{wport}/ws")
+                    msg = await ws.receive_json(timeout=5.0)
+                    await ws.close()
+                    assert msg["type"] == "end" and msg["reason"] == "reset_failed", msg
+                for _ in range(50):
+                    if svc.state == "idle":
+                        break
+                    await asyncio.sleep(0.02)
+                assert svc.state == "idle", f"expected idle after ATD internal timeout, got {svc.state}"
+                return svc.state
+            finally:
+                await runner.cleanup()
+
+    try:
+        state = asyncio.run(check_service())
+    finally:
+        atd.close()
+        srv.close()
+        for c in accepted:
+            c.close()
+
+    # 2. Intra-segment underrun gap is captured in span["intervals"] and turn_latency()["max_gap"]
+    player = PCMPlayer(Timeline())
+    piece = np.ones(int(0.1 * RATE), dtype=np.float32)
+    player.enqueue(1, 0, piece, now=0.0)
+    player.advance(0.1)
+    player.advance(1.0)  # 0.9 s underrun
+    player.enqueue(1, 0, piece, now=1.0)
+    player.advance(1.1)
+    lat = turn_latency([{"event": "turn_start", "generation": 1, "t": 0.0}], player.spans, 1)
+    assert abs(lat["max_gap"] - 0.9) < 0.01, lat
+
+    # 3. Unreachable barge_audio in demo.run_wav terminates cleanly without waiting 180 s
+    adapter = ScriptedThinker()
+    cfg = load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
+    with tempfile.TemporaryDirectory() as d:
+        t0 = time.monotonic()
+        res = run_wav(adapter, cfg, silent_speech(0.01), np.full(RATE, 0.1, np.float32), Path(d),
+                      barge_audio=np.full(RATE, 0.1, np.float32), barge_after=99.0)
+        dt = time.monotonic() - t0
+        assert res["turns"][1]["status"] == "done" and dt < 15.0, (res, dt)
+    return {"atd_internal_timeout_state": state, "underrun_gap": lat["max_gap"], "unreachable_barge_s": round(dt, 2)}
+
+
 def main() -> None:
-    print("atd ws & tts smoke: ok", {**check_atd_ws_client(), **check_speech_server_tts(), **check_stt_ready_timeout()})
+    print("atd ws & tts smoke: ok", {**check_atd_ws_client(), **check_speech_server_tts(),
+                                     **check_stt_ready_timeout(), **check_atd_internal_timeout_and_timing()})
 
 
 if __name__ == "__main__":

@@ -8,10 +8,11 @@ text is committed (sent to TTS, recorded in the ledger, and fed back as the answ
   exceptions: ``2**3`` / ``x*y`` are operators and an ``_`` inside an ASCII identifier
   (``snake_case``) is part of the word;
 - a heading ``#`` or a list marker (``- ``, ``* ``, ``+ ``, ``1. ``) at the start of a line;
-- Markdown tables (with ``spoken_v2=True``): separator lines (``|---|---|`` / ``:--- | ---:``)
-  are dropped and pipe-delimited table rows (both spaced ``| A | B |`` and compact ``|A|B|``)
-  have their cell pipes replaced by natural spoken pauses, while literal pipes outside table
-  rows (such as math absolute values ``|x| = 3`` or ``|-3|=3``) are preserved;
+- Markdown tables (with ``spoken_v2=True``): confirmed by a separator row (``|---|---|``,
+  ``:--- | ---:``, or single-column ``|---|``); separator rows are dropped and pipe-delimited
+  header and body rows (both spaced ``| A | B |`` and compact ``|A|B|``) have their cell pipes
+  replaced by natural spoken pauses, while literal pipes outside tables (such as math absolute
+  values ``|x| = 3``, ``|-3|=3``, ``|x| + |y|``) are preserved verbatim;
 - inline-code backticks;
 - line breaks, which become a pause (or nothing after punctuation).
 
@@ -31,11 +32,13 @@ ASCII_ALNUM = re.compile(r"[A-Za-z0-9]")
 
 LINE_MARKER = re.compile(r"[ \t]*(?:#{1,6}[ \t]+|[-*+][ \t]+|\d{1,3}[.)][ \t]+)")
 MARKER_START = re.compile(r"[ \t]*(?:#{1,6}|[-*+]|\d{1,3}[.)]?)?")  # a prefix that may still become a marker
-TABLE_SEP_RE = re.compile(r"^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)+\|?[ \t]*$")
+TABLE_SEP_RE = re.compile(
+    r"^[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*\|[ \t]*|\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)+\|?[ \t]*)$"
+)
 TABLE_SEP_PREFIX_RE = re.compile(r"^[ \t]*\|?[ \t]*[:\-| \t]+$")
-TABLE_ROW_RE = re.compile(r"^[ \t]*\|(?:[^|\n]*\|){2,}[ \t]*$")
+TABLE_ROW_RE = re.compile(r"^[ \t]*\|(?:[^|\n]*\|)+[ \t]*$")
 TABLE_ROW_START_RE = re.compile(r"^[ \t]*\|(?!>)")
-TABLE_ROW_LOOKAHEAD = 160
+TABLE_HEADER_MAX = 256  # symmetric cap for buffering a pre-separator candidate header row
 NO_PAUSE_AFTER = set("，。！？；：、")
 SPACE_AFTER = set(",.!?;:")
 
@@ -52,7 +55,8 @@ class SpokenText:
         self.raw = ""  # received, not yet examined
         self.prev = "\n"  # last raw character examined (flanking context)
         self.line_start = True
-        self.in_table_row = False
+        self.in_table = False  # inside a confirmed Markdown table block (separator seen)
+        self.in_table_row = False  # currently parsing a confirmed table row's cells
         self.held = ""  # processed text after an opening run, waiting for the closer
         self.held_raw = ""  # the raw text that produced ``held``
         self.opens: list[list] = []  # [delimiter, remaining, original length, both-flanking, position in held]
@@ -119,6 +123,21 @@ class SpokenText:
             return " "
         return ", " if ch.isascii() else "，"
 
+    def _enter_table_row(self, s: str, i: int) -> int:
+        if self.opens:
+            self._give_up(drop_double=True)
+        self._dropped_doubles.clear()
+        j = i
+        while j < len(s) and s[j] in " \t":
+            j += 1
+        j += 1  # consume leading '|'
+        while j < len(s) and s[j] in " \t":
+            j += 1
+        self._take(s[i:j], "")
+        self.in_table_row = True
+        self.prev, self.line_start = "|", False
+        return j
+
     def _delimiter(self, run: str, after: str) -> None:
         ch, before = run[0], self.prev
         left = not after.isspace() and (not _punct(after) or before.isspace() or _punct(before))
@@ -174,6 +193,9 @@ class SpokenText:
             if self.line_start:
                 self.in_table_row = False
                 if self.spoken_v2:
+                    rem = s[i:]
+                    if not final and all(c in " \t" for c in rem):
+                        break  # wait for first non-space char to classify table / marker lines
                     nl = s.find("\n", i)
                     if nl != -1 or final:
                         line_seg = s[i:] if nl == -1 else s[i:nl]
@@ -181,30 +203,44 @@ class SpokenText:
                             if self.opens:
                                 self._give_up(drop_double=True)
                             self._dropped_doubles.clear()
+                            self.in_table = True
                             end_i = len(s) if nl == -1 else nl + 1
                             self._take(s[i:end_i], "")
                             self.prev, self.line_start, i = "\n", True, end_i
                             continue
-                        if TABLE_ROW_RE.match(line_seg):
-                            if self.opens:
-                                self._give_up(drop_double=True)
-                            self._dropped_doubles.clear()
-                            j = i
-                            while j < len(s) and s[j] in " \t":
-                                j += 1
-                            j += 1  # consume leading '|'
-                            while j < len(s) and s[j] in " \t":
-                                j += 1
-                            self._take(s[i:j], "")
-                            self.in_table_row = True
-                            self.prev, self.line_start, i = "|", False, j
+                    elif TABLE_SEP_PREFIX_RE.match(rem):
+                        break
+                    if self.in_table:
+                        if TABLE_ROW_START_RE.match(rem):
+                            # Hold only while trailing spaces after leading '|' are still arriving.
+                            k = i
+                            while k < len(s) and s[k] in " \t":
+                                k += 1
+                            k += 1
+                            while k < len(s) and s[k] in " \t":
+                                k += 1
+                            if k == len(s) and not final:
+                                break
+                            i = self._enter_table_row(s, i)
                             continue
-                    else:
-                        rem = s[i:]
-                        if TABLE_SEP_PREFIX_RE.match(rem):
-                            break
-                        if TABLE_ROW_START_RE.match(rem) and len(rem) < TABLE_ROW_LOOKAHEAD:
-                            break
+                        self.in_table = False
+                    elif TABLE_ROW_START_RE.match(rem):
+                        # Candidate header row before separator: require a following TABLE_SEP_RE line.
+                        if nl == -1:
+                            if not final and len(rem) <= TABLE_HEADER_MAX:
+                                break
+                        else:
+                            line_seg = s[i:nl]
+                            if len(line_seg) <= TABLE_HEADER_MAX and TABLE_ROW_RE.match(line_seg):
+                                after = s[nl + 1:]
+                                nl2 = s.find("\n", nl + 1)
+                                if nl2 == -1 and not final and (not after or TABLE_SEP_PREFIX_RE.match(after)):
+                                    break
+                                line2 = after if nl2 == -1 else s[nl + 1 : nl2]
+                                if TABLE_SEP_RE.match(line2):
+                                    self.in_table = True
+                                    i = self._enter_table_row(s, i)
+                                    continue
                 m = LINE_MARKER.match(s, i)
                 if m:
                     if self.opens:  # a block marker ends the paragraph, and emphasis with it
@@ -219,7 +255,6 @@ class SpokenText:
                 self.line_start = False
             ch = s[i]
             if self.in_table_row:
-                # Consume optional spaces before a table cell pipe so pauses attach cleanly to the cell text.
                 if ch in " \t":
                     j = i
                     while j < len(s) and s[j] in " \t":
@@ -260,6 +295,7 @@ class SpokenText:
                     self._give_up(drop_double=self.spoken_v2)  # emphasis does not cross paragraphs
                 if s[i:j].count("\n") > 1:
                     self._dropped_doubles.clear()
+                    self.in_table = False
                 self._take(s[i:j], self._separator())
                 self.in_table_row = False
                 self.prev, self.line_start, i = "\n", True, j

@@ -103,6 +103,14 @@ class PCMPlayer:
     def unplayed(self, generation: int) -> float:
         return self.queued_end[generation] - self.consumed[generation]
 
+    @staticmethod
+    def _record_interval(span: dict, start: float, end: float) -> None:
+        ivs = span.setdefault("intervals", [])
+        if ivs and abs(start - ivs[-1][1]) <= 1e-6:
+            ivs[-1][1] = end
+        else:
+            ivs.append([start, end])
+
     def advance(self, now: float) -> dict[int, float]:
         """Consume queued PCM up to ``now``; returns {generation: consumed seconds} that moved."""
         moved: dict[int, float] = {}
@@ -116,10 +124,12 @@ class PCMPlayer:
                 break
             if head.offset == 0 and head.first:
                 self.spans.append({"generation": head.generation, "segment": head.segment_id,
-                                   "start": self.cursor, "end": None, "cut": False})
-            self.timeline.write(1, self.cursor, head.pcm[head.offset: head.offset + n])
+                                   "start": self.cursor, "end": None, "cut": False, "intervals": []})
+            t0 = self.cursor
+            self.timeline.write(1, t0, head.pcm[head.offset: head.offset + n])
             head.offset += n
             self.cursor += n / RATE
+            self._record_interval(self.spans[-1], t0, self.cursor)
             self.consumed[head.generation] += n / RATE
             moved[head.generation] = self.consumed[head.generation]
             if head.offset >= len(head.pcm):

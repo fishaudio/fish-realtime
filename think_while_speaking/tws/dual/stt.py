@@ -46,6 +46,7 @@ class FishStt:
         self.status = "connecting"  # connecting | open | failed | closed
         self.starts: dict[int, int] = {}  # STT turn -> its speech start (ms)
         self.sent_bytes = 0
+        self._dropped_ms = 0  # offset for audio evicted before connection opened
         self._pending = bytearray()
         self._q: asyncio.Queue = asyncio.Queue()
         self._task: asyncio.Task | None = None
@@ -68,7 +69,8 @@ class FishStt:
         if self._pending:
             if self.status == "connecting" and self._q.qsize() >= MAX_PENDING_CHUNKS:
                 try:
-                    self._q.get_nowait()  # drop oldest chunk to bound pre-connect memory
+                    dropped = self._q.get_nowait()  # drop oldest chunk to bound pre-connect memory
+                    self._dropped_ms += len(dropped.get("data", b"")) * 1000 // (SR * 2)
                 except asyncio.QueueEmpty:
                     pass
             self.sent_bytes += len(self._pending)
@@ -168,18 +170,22 @@ class FishStt:
         except Exception as e:  # noqa: BLE001
             self._fail(f"write: {type(e).__name__}")
 
+    def _shift(self, ms):
+        return (ms + self._dropped_ms) if isinstance(ms, (int, float)) else ms
+
     def _message(self, m: dict) -> None:
         kind, turn = m.get("type"), m.get("turn_index")
         if kind == "session_started":
             self.status = "open"
         elif kind == "speech_start":
-            self.starts[turn] = m.get("audio_ms")
-            self.on_text("start", turn, "", m.get("audio_ms"), m.get("audio_ms"))
+            at = self._shift(m.get("audio_ms"))
+            self.starts[turn] = at
+            self.on_text("start", turn, "", at, at)
         elif kind == "draft":
-            self.on_text("draft", turn, clean(m.get("text")), self.starts.get(turn), m.get("audio_ms"))
+            self.on_text("draft", turn, clean(m.get("text")), self.starts.get(turn), self._shift(m.get("audio_ms")))
         elif kind == "committed":
-            start = self.starts.pop(turn, m.get("audio_start_ms"))
-            self.on_text("final", turn, clean(m.get("text")), start, m.get("audio_end_ms"))
+            start = self.starts.pop(turn, self._shift(m.get("audio_start_ms")))
+            self.on_text("final", turn, clean(m.get("text")), start, self._shift(m.get("audio_end_ms")))
         elif kind == "error" and not m.get("recoverable"):
             self._fail(f"error {m.get('error_type')}: {m.get('message')}")
         elif kind == "session_done":

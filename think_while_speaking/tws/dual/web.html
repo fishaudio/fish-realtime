@@ -219,7 +219,8 @@ const PACES = [["240/320", "默认"], ["120/160", ""], ["80/120", ""]];
 const ATD = { Opened: "开口", EagerEnd: "停顿", Resumed: "接着说", TurnEnd: "说完", BargeIn: "插话",
               Backchannel: "附和", HeldBackchannel: "附和" };
 const END = { disconnected: "连接断开", idle: "空闲超时", max_seconds: "达到最长时长", no_audio: "没有收到话筒音频",
-              stall: "话筒音频中断", lagging: "音频处理落后太多", shutdown: "服务停机", user_end: "你结束了对话" };
+              stall: "话筒音频中断", lagging: "音频处理落后太多", shutdown: "服务停机", user_end: "你结束了对话",
+              reset_failed: "轮次检测服务暂不可用，请重试" };
 const CAPTURE = `class Capture extends AudioWorkletProcessor {
   constructor() { super(); this.buf = new Float32Array(${PACKET}); this.n = 0; }
   process(inputs) {
@@ -379,12 +380,15 @@ function stats(g) {
   t.stats.append(parts.join(" · "));
   if (t.status !== "withdrawn") show(g);
 }
-function overlap(t) {  // seconds of playback while F was still thinking (merged intervals, session times)
+function overlap(t) {  // seconds of actual playback while F was still thinking (contiguous rendered intervals)
   if (!t.think || t.fs == null) return 0;
   const nowS = sessionNow(), fe = t.fe ?? nowS;
+  const src = t.playIntervals.length
+    ? t.playIntervals
+    : Object.values(t.plays).map((p) => [p.s, p.e ?? nowS]);
   const ivs = [];
-  for (const p of Object.values(t.plays)) {
-    const a = Math.max(p.s, t.fs), b = Math.min(p.e ?? nowS, fe);
+  for (const [ps, pe] of src) {
+    const a = Math.max(ps, t.fs), b = Math.min(pe, fe);
     if (b > a) ivs.push([a, b]);
   }
   if (!ivs.length) return 0;
@@ -472,7 +476,8 @@ const handlers = {
       place(fallback, e.t - 0.001);
     }
     turns[g] = { bubble, body, stats: st, draftTag, fallback, segs: {}, status: null, draft: e.draft, t: e.t,
-                 think: e.think, m: {}, pace: paceNow, fs: null, fe: null, fDone: !e.think, calls: [], plays: {}, flash: 0 };
+                 think: e.think, m: {}, pace: paceNow, fs: null, fe: null, fDone: !e.think, calls: [], plays: {},
+                 playIntervals: [], flash: 0 };
     for (const [box, cls] of [[$("think"), "turnhead"], [$("speak"), "turnhead"]])
       keep(box, () => box.append(el("div", cls, `第 ${g} 轮${box.id === "think" && !e.think ? " · 本轮不思考" : ""}`)));
     const span = el("span");
@@ -786,7 +791,15 @@ async function start() {
     player.port.onmessage = (e) => {
       if (!mine()) return;
       for (const [g, n] of Object.entries(e.data.rendered)) {
+        const prev = rendered[g] || 0;
         rendered[g] = n;
+        const t = turns[Number(g)];
+        if (n > prev && t) {
+          const endS = sessionNow(), startS = Math.max(t.t, endS - (n - prev) / RATE);
+          const ivs = t.playIntervals;
+          if (ivs.length && startS <= ivs[ivs.length - 1][1] + 0.05) ivs[ivs.length - 1][1] = Math.max(ivs[ivs.length - 1][1], endS);
+          else ivs.push([startS, endS]);
+        }
         send(sess, { type: "played", generation: Number(g), samples: n });
         paint(Number(g));
       }

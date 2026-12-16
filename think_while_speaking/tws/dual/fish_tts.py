@@ -130,8 +130,11 @@ class _BaseTTS:
         self._closed = False
         self._http: aiohttp.ClientSession | None = None
         self._loop = asyncio.new_event_loop()
+        ready = threading.Event()
+        self._loop.call_soon(ready.set)
         self._thread = threading.Thread(target=self._loop.run_forever, name="tts-http", daemon=True)
         self._thread.start()
+        ready.wait(timeout=5.0)
 
     def _body(self, text: str) -> dict:
         raise NotImplementedError
@@ -162,7 +165,10 @@ class _BaseTTS:
                 resampler = self._make_resampler()
                 async with http.post(self.url, json=self._body(text), headers=self.headers, timeout=self.timeout) as r:
                     if r.status != 200:
-                        raise aiohttp.ClientError(f"HTTP {r.status}: {(await r.text())[:200]}")
+                        msg = f"HTTP {r.status}: {(await r.text())[:200]}"
+                        if r.status == 429 or r.status >= 500:
+                            raise aiohttp.ClientError(msg)
+                        raise RuntimeError(f"speech error for {text[:40]!r}: {msg}")
                     carry = b""
                     async for data in r.content.iter_any():
                         data = carry + data

@@ -27,9 +27,17 @@ def turn_latency(events: Sequence[dict], spans: Sequence[dict], generation: int)
     played = [s for s in spans if s["generation"] == g]
     first_audio = played[0]["start"] if played else None
     substantive = next((s["start"] for s in played if not opening.get(s["segment"], False)), None)
-    gaps = [b["start"] - a["end"] for a, b in zip(played, played[1:]) if a["end"] is not None]
+    intervals: list[tuple[float, float]] = []
+    for s in played:
+        if s.get("intervals"):
+            intervals.extend((a, b) for a, b in s["intervals"])
+        elif s.get("end") is not None:
+            intervals.append((s["start"], s["end"]))
+    intervals.sort()
+    gaps = [b[0] - a[1] for a, b in zip(intervals, intervals[1:]) if b[0] > a[1] + 1e-6]
+    last_end = intervals[-1][1] if intervals else (played[-1]["end"] if played else None)
     rel = (lambda x: None if x is None or start is None else round(x - start, 3))
     return {"from_t": start, "first_audio": rel(first_audio), "first_substantive_audio": rel(substantive),
             "opening_text": "".join(e["text"] for e in emits if e["opening"]),
             "max_gap": round(max(gaps), 3) if gaps else 0.0,
-            "last_audio_end": rel(played[-1]["end"]) if played and played[-1]["end"] is not None else None}
+            "last_audio_end": rel(last_end)}

@@ -109,8 +109,11 @@ class ATDTurnTaking(TurnTakingAdapter):
         self._http: aiohttp.ClientSession | None = None
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self._loop = asyncio.new_event_loop()
+        ready = threading.Event()
+        self._loop.call_soon(ready.set)
         self._thread = threading.Thread(target=self._loop.run_forever, name="atd-ws", daemon=True)
         self._thread.start()
+        ready.wait(timeout=5.0)
         self._clear()
 
     def _clear(self) -> None:

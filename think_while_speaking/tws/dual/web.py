@@ -1,36 +1,14 @@
-"""Online voice conversation with the dual-stream system: browser AudioWorklets talk to ``VoiceService``.
+"""Online voice conversation server: browser AudioWorklets talk to ``VoiceService`` over ``/ws``.
 
-Frames (browser side):
-- browser -> service: binary 16 kHz PCM16 mono; JSON ``played`` (rendered samples), ``ping``, ``end``
-  (reason ``user_end``; flushes final STT transcript before closing), ``pace`` (``PACES``), ``log``.
-- service -> browser: binary 16-byte header (generation, segment, sample offset, count; ``<IIII``) + PCM16;
-  JSON ``ready``, ``busy`` / ``broken`` / ``offline``, ``events``, ``transcript`` (display/record only,
-  ``dual/stt.py``), ``cancel``, ``pong``, ``end``.
-
-``VoiceService`` owns one conversation slot (``claim`` before any await -> ``serve`` -> ``_finish``) and
-exposes ``LocalConnection`` (``/ws``). Reset timeout or hung join marks the service ``broken``.
-SIGTERM/SIGINT finish and save any claimed or active conversation first. Records go under
-``<out-root>/<date-time>-<id>/`` (``events.jsonl``, ``turns.json``, ``conversation.wav``, ``tts/``,
-``atd_ticks.jsonl``, ``client.jsonl``, ``transcript.jsonl``, ``meta.json``).
-
-    python -m tws.dual.web --engine http://127.0.0.1:30112 \\
-        --checkpoint fishaudio/realtime1-mini-thinker \\
-        --atd-url ws://127.0.0.1:9300/v1/atd/session
+Frames: browser -> service sends 16 kHz PCM16 + JSON (``played``, ``ping``, ``end``, ``pace``, ``log``);
+service -> browser sends 16-byte header (``<IIII``) + PCM16 + JSON (``ready``, ``busy``/``broken``/
+``offline``, ``events``, ``transcript``, ``cancel``, ``pong``, ``end``). One slot at a time;
+SIGTERM/SIGINT finish and save the active conversation before exiting.
 """
 
 from __future__ import annotations
 
-import argparse
-import asyncio
-import dataclasses
-import json
-import os
-import secrets
-import signal
-import struct
-import threading
-import time
-import traceback
+import argparse, asyncio, dataclasses, json, os, secrets, signal, struct, threading, time, traceback
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -90,6 +68,11 @@ class LocalConnection:
 
     async def close(self) -> None:
         await self.ws.close()
+
+    def force_close(self) -> None:
+        transport = getattr(getattr(self.ws, "_req", None), "transport", None)
+        if transport is not None and not transport.is_closing():
+            transport.close()
 
 
 @dataclasses.dataclass
@@ -158,6 +141,8 @@ class VoiceService:
             try:
                 await self._finish(c)
             finally:
+                if self.state == "busy":
+                    self.state = "idle"
                 if self.current is c:
                     self.current = None
                 if self._slot_done is not None:
@@ -173,13 +158,17 @@ class VoiceService:
         if self.closing:
             return False
         if self.atd is not None:
-            try:  # on a timeout the reset may still run: never hand that turn taking to anyone
-                await asyncio.wait_for(asyncio.to_thread(self.atd.reset), self.reset_timeout)
-            except asyncio.TimeoutError as e:
+            # Distinguish outer reset_timeout (reset thread may still run -> broken) from
+            # ATD's own bounded errors/timeouts (already cleaned up -> stay idle for retry).
+            reset_task = asyncio.create_task(asyncio.to_thread(self.atd.reset))
+            done, _ = await asyncio.wait({reset_task}, timeout=self.reset_timeout)
+            if not done:
                 self._break(f"turn-taking reset timed out after {self.reset_timeout:.0f} s")
-                c.error = traceback.format_exc()[-4000:]
+                c.error = f"TimeoutError: turn-taking reset exceeded {self.reset_timeout:.0f} s"
                 return False
-            except Exception as e:  # fast failure (refused / 503 / restart): keep service idle for retry
+            try:
+                reset_task.result()
+            except Exception as e:
                 c.start_error = f"turn-taking reset failed: {type(e).__name__}: {e}"
                 c.error = traceback.format_exc()[-4000:]
                 return False
@@ -279,30 +268,32 @@ class VoiceService:
                 await asyncio.sleep(0.05)
 
         tasks = {asyncio.create_task(f()): f.__name__ for f in (receive, send, pump)}
-        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        if not any(tasks[t] == "pump" for t in done):  # the browser left, or a send failed
-            c.client.append({"t": round(now(), 3), "type": "disconnected"})
-            await asyncio.to_thread(live.stop, "disconnected")
-        mic.close(live.stopping or "disconnected")  # no more audio is taken
-        await self._close_stt(c)  # the last words go out now, before the model and speech wind down
-        await asyncio.to_thread(c.thread.join, self.join_timeout)
-        if c.thread.is_alive():
-            self._break(f"conversation {c.id} did not stop within {self.join_timeout:.0f} s")
-        else:
-            self._push_events(c)
-            c.out.put_nowait({"type": "end", "reason": live.stopping})
-            c.out.put_nowait(None)  # sentinel: wait for the tail frames to actually finish sending
-            sender = next(t for t in tasks if tasks[t] == "send")
-            try:
-                await asyncio.wait_for(asyncio.shield(sender), 2.0)
-            except Exception:
-                pass
-        for t in tasks:
-            t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            if not any(tasks[t] == "pump" for t in done):  # the browser left, or a send failed
+                c.client.append({"t": round(now(), 3), "type": "disconnected"})
+                await asyncio.to_thread(live.stop, "disconnected")
+            mic.close(live.stopping or "disconnected")
+            await self._close_stt(c)
+            await asyncio.to_thread(c.thread.join, self.join_timeout)
+            if c.thread.is_alive():
+                self._break(f"conversation {c.id} did not stop within {self.join_timeout:.0f} s")
+            else:
+                self._push_events(c)
+                c.out.put_nowait({"type": "end", "reason": live.stopping})
+                c.out.put_nowait(None)
+                sender = next(t for t in tasks if tasks[t] == "send")
+                try:
+                    await asyncio.wait_for(asyncio.shield(sender), 2.0)
+                except Exception:
+                    pass
+        finally:
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _finish(self, c: _Conversation) -> None:
-        if c.thread is not None and c.thread.is_alive() and self.state != "broken":  # ended before ``_converse`` ran
+        if c.thread is not None and c.thread.is_alive() and self.state != "broken":
             c.mic.close("disconnected")
             await asyncio.to_thread(c.live.stop, "disconnected")
             await asyncio.to_thread(c.thread.join, self.join_timeout)
@@ -310,8 +301,8 @@ class VoiceService:
                 self._break(f"conversation {c.id} did not stop within {self.join_timeout:.0f} s")
         stopped = c.thread is None or not c.thread.is_alive()
         await self._close_stt(c)
-        if stopped and self.atd is not None and hasattr(self.atd, "disconnect"):
-            try:  # release per-conversation ATD server slot immediately between calls
+        if stopped and self.state != "broken" and self.atd is not None and hasattr(self.atd, "disconnect"):
+            try:
                 await asyncio.to_thread(self.atd.disconnect)
             except Exception:
                 pass
@@ -320,7 +311,7 @@ class VoiceService:
                 await asyncio.to_thread(self._save, c, stopped)
             except Exception:
                 print(f"saving conversation {c.id} failed:\n{traceback.format_exc()}", flush=True)
-        try:
+        async def _close_conn() -> None:
             if self.state == "broken":
                 await c.conn.send_json({"type": "broken", "reason": self.broken_reason})
             elif c.start_error:
@@ -328,10 +319,10 @@ class VoiceService:
             elif c.live is None and self.closing:
                 await c.conn.send_json({"type": "offline"})
             await c.conn.close()
+        try:
+            await asyncio.wait_for(_close_conn(), timeout=3.0)
         except Exception:
-            pass
-        if self.state == "busy":
-            self.state = "idle"
+            getattr(c.conn, "force_close", lambda: None)()
 
     def _save(self, c: _Conversation, complete: bool) -> None:
         out = self.out_root / c.id
@@ -424,9 +415,14 @@ def real_service(args) -> tuple[VoiceService, list]:
         speech = build_tts(args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text,
                            args.tts_key_env, args.fish_key_file)
         closables.extend(x for x in (atd, speech, adapter) if x is not None)
-        warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
-        if atd is not None:
-            atd.wait_ready()
+        try:
+            warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
+            if atd is not None:
+                atd.wait_ready()
+        except BaseException:
+            for obj in closables:
+                getattr(obj, "close", lambda: None)()
+            raise
         model_name, speech_name = Path(args.checkpoint.rstrip("/")).name, speech.name
 
     def new_session(clock: Clock, player_factory) -> LiveSession:
