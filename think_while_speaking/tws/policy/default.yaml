@@ -1,0 +1,7 @@
+# Default think-while-speaking policy (tunable defaults, not targets).
+first_segment: speak_first      # or think_first
+max_think_tokens: 1024
+max_continuation_tokens: 256
+max_segment_tokens: 24
+think_first_tokens: 80
+final_continuation: default

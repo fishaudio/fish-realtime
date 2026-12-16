@@ -1,0 +1,11 @@
+aiohttp>=3.10
+huggingface_hub
+msgpack
+numpy
+pytest
+pyyaml
+soundfile
+soxr
+torch
+torchaudio
+transformers
