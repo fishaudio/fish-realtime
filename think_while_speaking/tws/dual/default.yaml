@@ -1,0 +1,26 @@
+# Dual-stream defaults (tunable, not targets). Shared policy keys and dual-only keys together.
+first_segment: speak_first      # a short non-conclusive opener first; or think_first (no opener)
+max_think_tokens: 1024
+max_continuation_tokens: 256
+max_segment_tokens: 24
+think_first_tokens: 32          # the first substantive A call waits for at most this many F tokens
+final_continuation: default
+tau_seconds: 1.2               # floor; with tau_auto the measured lead time + margin wins
+tau_auto: true
+tau_margin: 0.3
+listen_ahead: true             # prefill the user's audio while they speak
+min_segment_tokens: 12
+first_min_segment_tokens: 4     # the first spoken segment ends at the first punctuation after this many
+think_step_tokens: 4
+first_think_tokens: 12          # mind pacing: new F tokens ending a sentence before the first substantive call
+pace_tokens: 16                 # ... before every later A call while F thinks
+pace_max_tokens: 32             # ... or this many without a sentence end
+system_prompt: ""               # F sees no speaking rules; A's fork closes the thinking with them
+max_pending_segments: 2
+emit_min_chars: 4               # a TTS chunk leaves at a clause mark once it has this many characters
+joint: batch                    # F during an A call: serial | interleave | batch (dual.joint)
+seconds_per_char: 0.2
+think_mode: auto                # always | never | auto
+opening: ""                     # fixed text instead of the generated opener (speak_first only)
+temperature: 0.0
+hold_chars: 48

@@ -1,0 +1,886 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>边想边说 · 语音对话</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0a0f0d; --panel: #111815; --panel2: #0d1311; --line: #1e2a25; --ink: #e8efe9; --muted: #8b9b93;
+    --lime: #d3f08a; --teal: #6fd8c4; --violet: #b49cff; --amber: #f0c46a; --red: #ff8f7d; --hl: rgba(111,216,196,.22);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.6 system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 22px 24px 28px; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 24px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 30px; letter-spacing: .5px; }
+  .sub { margin: 4px 0 0; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--muted); }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--panel2); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; min-width: 0; }
+  .head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .head .title { font-weight: 600; }
+  .head .muted, .muted { color: var(--muted); font-size: 13px; }
+  .head .right { margin-left: auto; }
+  .row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 16px; }
+  @media (max-width: 900px) { .row { grid-template-columns: 1fr; } }
+  /* control */
+  .control { display: flex; flex-direction: column; }
+  .stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 28px 18px 18px;
+           margin: 14px; border-radius: 14px; background: var(--panel2); min-height: 250px; }
+  .orb { width: 116px; height: 116px; border-radius: 50%; border: 1.5px solid var(--line); display: grid; place-items: center;
+         transition: border-color .3s, box-shadow .3s; }
+  .orb i { width: 34px; height: 34px; border-radius: 50%; background: var(--muted); transition: background .3s, transform .08s; }
+  .orb.listen { border-color: var(--lime); box-shadow: 0 0 28px rgba(211,240,138,.15); } .orb.listen i { background: var(--lime); }
+  .orb.think { border-color: var(--violet); box-shadow: 0 0 28px rgba(180,156,255,.18); } .orb.think i { background: var(--violet); }
+  .orb.speak { border-color: var(--teal); box-shadow: 0 0 28px rgba(111,216,196,.18); } .orb.speak i { background: var(--teal); }
+  .orb.both { border-color: var(--violet); box-shadow: 0 0 28px rgba(180,156,255,.22), 0 0 0 6px rgba(111,216,196,.22); }
+  .orb.both i { background: linear-gradient(90deg, var(--violet) 50%, var(--teal) 50%); }
+  .lights { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .light { font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .light.on { color: #0c140f; font-weight: 600; }
+  .light.f.on { background: var(--violet); border-color: var(--violet); }
+  .light.a.on { background: var(--teal); border-color: var(--teal); }
+  .light.p.on { background: var(--lime); border-color: var(--lime); }
+  .pace { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 18px 0; font-size: 13px; }
+  .segbtns { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .segbtns button { border: 0; border-radius: 0; padding: 5px 12px; font-weight: 500; background: transparent; }
+  .segbtns button[aria-pressed="true"] { background: var(--violet); color: #120f22; font-weight: 600; }
+  #pace-note { color: var(--muted); font-size: 12px; width: 100%; }
+  #opener { width: 100%; height: 132px; display: block; }
+  #phase { font-size: 18px; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 13px; text-align: center; max-width: 340px; }
+  .buttons { display: flex; gap: 10px; padding: 0 18px; }
+  button { padding: 10px 22px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink);
+           font: inherit; font-weight: 600; cursor: pointer; }
+  button.primary { background: var(--lime); color: #10200a; border-color: var(--lime); min-width: 140px; }
+  button:disabled { opacity: .45; cursor: default; }
+  .hearing { margin: 14px 18px 0; padding-top: 12px; border-top: 1px solid var(--line); display: flex; gap: 8px; min-height: 40px; }
+  .hearing b { color: var(--lime); white-space: nowrap; }
+  #hearing { color: var(--ink); overflow-wrap: anywhere; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 18px 0; font-size: 13px; color: var(--muted); align-items: center; }
+  .facts b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  #conn.on { color: var(--lime); } #conn.bad { color: var(--red); }
+  .meter { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; vertical-align: middle; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--lime); }
+  .notice { margin: 10px 18px 16px; font-size: 12px; color: var(--amber); }
+  /* chat */
+  .chatcard { display: flex; flex-direction: column; height: 560px; }
+  @media (max-width: 900px) { .chatcard { height: 70vh; } }
+  .pill { font-size: 12.5px; font-weight: 600; color: var(--lime); }
+  #chat { flex: 1; overflow-y: auto; padding: 16px 18px; min-height: 0; }
+  #chat:empty::before { content: "点「开始对话」后直接说话。你说的话会实时转成文字出现在右侧，助手的回答在左侧，回答文字随播放进度高亮。"; color: var(--muted); font-size: 13.5px; }
+  .conv { display: flex; flex-direction: column; gap: 14px; }
+  .divider { align-self: center; font-size: 12px; color: var(--muted); }
+  .msg { max-width: 78%; padding: 10px 14px; border-radius: 14px; overflow-wrap: anywhere; }
+  .who { font-size: 12px; color: var(--muted); margin-bottom: 3px; display: flex; gap: 8px; align-items: center; }
+  .tag { border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; font-size: 11px; }
+  .user { align-self: flex-end; background: rgba(211,240,138,.11); border: 1px solid rgba(211,240,138,.25); }
+  .user .who { justify-content: flex-end; color: var(--lime); }
+  .user .part.draft { color: var(--muted); font-style: italic; }
+  .user .part + .part { margin-left: .35em; }
+  .user.fallback .text { color: var(--muted); font-size: 13px; }
+  .bot { align-self: flex-start; background: var(--panel2); border: 1px solid var(--line); }
+  .bot .who { color: var(--teal); }
+  .bot.draft { border-style: dashed; border-color: var(--amber); }
+  .bot.withdrawn { opacity: .6; border-style: dashed; }
+  .stats { margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stats .st { color: var(--muted); } .stats .st.done { color: var(--lime); } .stats .st.cut { color: var(--red); }
+  .sys { align-self: center; font-size: 12px; color: var(--muted); }
+  .seg { border-radius: 3px; background-repeat: no-repeat; background-image: linear-gradient(var(--hl), var(--hl)); background-size: 0% 100%; }
+  .seg.draft { color: var(--amber); font-style: italic; }
+  .seg.pending { color: var(--muted); }
+  .seg.playing, .seg.played { color: var(--ink); }
+  .seg.played { background-size: 0% 100% !important; }
+  .seg.cut { color: var(--red); } .seg.cut .rest { text-decoration: line-through; }
+  .seg.cancelled { color: var(--muted); text-decoration: line-through dotted; }
+  .seg.withdrawn { color: var(--muted); text-decoration: line-through; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; padding: 8px 18px; border-top: 1px solid var(--line); color: var(--muted); }
+  /* metrics */
+  .metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 16px 0; }
+  @media (max-width: 900px) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .metric { padding: 14px 18px; border-left: 1px solid var(--line); }
+  .metric:first-child { border-left: none; }
+  .metric .k { font-size: 12px; color: var(--muted); letter-spacing: .5px; }
+  .metric .v { font-size: 26px; font-weight: 600; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+  .metric .d { font-size: 12px; color: var(--muted); }
+  /* streams */
+  .lanes { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 0 10px; padding: 14px 18px 4px; }
+  .names { display: flex; flex-direction: column; }
+  .name { height: 60px; display: flex; flex-direction: column; justify-content: center; font-size: 13.5px; font-weight: 600; }
+  .name small { font-weight: 400; color: var(--muted); font-size: 11.5px; }
+  .name.events { height: 64px; }
+  .name span { display: flex; align-items: center; }
+  .name span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: currentColor; }
+  #streams { width: 100%; height: 266px; display: block; }
+  .texts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+  @media (max-width: 900px) { .texts { grid-template-columns: 1fr; } }
+  .texts > div { padding: 12px 18px; border-left: 1px solid var(--line); min-width: 0; }
+  .texts > div:first-child { border-left: none; }
+  .texts h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+  .box { height: 190px; overflow-y: auto; font-size: 13.5px; overflow-wrap: anywhere; }
+  #listen .now { color: var(--ink); font-size: 15px; }
+  #listen .past { color: var(--muted); font-size: 12.5px; margin-bottom: 6px; }
+  #think { color: var(--violet); white-space: pre-wrap; }
+  #think .turnhead, #speak .turnhead { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .call { display: grid; grid-template-columns: 64px 76px minmax(0, 1fr); gap: 6px; padding: 3px 0; border-bottom: 1px dashed var(--line); font-size: 12.5px; }
+  .call .k { color: var(--teal); } .call .f { color: var(--violet); font-variant-numeric: tabular-nums; } .call .e { color: var(--muted); }
+  .lime { color: var(--lime); } .violet { color: var(--violet); } .teal { color: var(--teal); } .amber { color: var(--amber); }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>边想边说，听、想、说同时可见。</h1>
+    <p class="sub">戴上耳机，自然地说。停顿后它会接着回答；它说话时你可以随时插话。</p>
+  </div>
+  <div class="chips" id="chips"><span class="chip">边想边说双流 · F 思考 + A 说话</span></div>
+</header>
+
+<div class="row">
+  <section class="card control">
+    <div class="head"><span class="title">控制台</span><span class="muted right" id="rounds">尚未开始</span></div>
+    <div class="stage">
+      <div class="orb" id="orb"><i id="dot"></i></div>
+      <div id="phase">未开始</div>
+      <div class="hint" id="phint">点「开始对话」，允许使用麦克风后就可以说话</div>
+      <div class="lights"><span class="light f" id="l-f">F 在想</span><span class="light a" id="l-a">A 出词</span><span class="light p" id="l-p">在播放</span></div>
+    </div>
+    <div class="buttons">
+      <button class="primary" id="start">开始对话</button>
+      <button id="stop" disabled>结束</button>
+    </div>
+    <div class="pace"><span>开口门槛</span><span class="segbtns" id="paces"></span><span id="pace-note"></span></div>
+    <div class="hearing"><b>识别中：</b><span id="hearing">–</span></div>
+    <div class="facts">
+      <span>连接 <b id="conn">未连接</b></span>
+      <span>RTT <b id="rtt">–</b></span>
+      <span>计时 <b id="clock">00:00</b> / <span id="limit">15:00</span></span>
+      <span>话筒 <span class="meter"><i id="level"></i></span></span>
+    </div>
+    <div class="notice">请戴耳机（外放会被当成你在说话）。本次对话会被完整记录：录音、转写、思考流、话轮状态和播放确认。</div>
+  </section>
+
+  <section class="card chatcard">
+    <div class="head"><span class="title">对话</span><span class="muted" id="ctx">实时转写 · 一左一右</span><span class="pill right" id="ready"></span></div>
+    <div id="chat"></div>
+    <div class="legend">
+      <span>回答文字：</span><span class="seg draft">草稿</span><span class="seg pending">待播</span>
+      <span class="seg playing" style="background-size:50% 100%">正在播</span><span class="seg played">已播</span>
+      <span class="seg cut">播了<span class="rest">一部分被打断</span></span><span class="seg cancelled">没播就取消</span>
+      <span class="seg withdrawn">草稿撤回</span>
+    </div>
+  </section>
+</div>
+
+<section class="card metrics" id="metrics">
+  <div class="metric"><div class="k">思考首 TOKEN</div><div class="v violet" id="m-think">–</div><div class="d">F 的第一个思考 token</div></div>
+  <div class="metric"><div class="k">回答首 TOKEN</div><div class="v teal" id="m-answer">–</div><div class="d">A 第一段要说的文字产出</div></div>
+  <div class="metric"><div class="k">首包语音</div><div class="v" id="m-audio">–</div><div class="d">TTS 第一段音频就绪</div></div>
+  <div class="metric"><div class="k">首次播放</div><div class="v lime" id="m-play">–</div><div class="d">按浏览器播放确认</div></div>
+  <div class="metric"><div class="k">边想边说重叠</div><div class="v violet" id="m-overlap">–</div><div class="d" id="m-early">F 还在想时已经在播放</div></div>
+  <div class="metric"><div class="k">本轮</div><div class="v" id="m-turn">–</div><div class="d" id="m-sub">均从判停（轮次开始）起算</div></div>
+</section>
+
+<section class="card" style="margin-bottom: 16px">
+  <div class="head"><span class="title">本轮开头</span><span class="muted">从判停起：F 思考、A 每次调用（实心 = 说了话，数字 = 调用时 F 已想的 token）、播放；绿色阴影 = F 还在想时已经在播放</span><span class="muted right" id="o-info">–</span></div>
+  <div style="padding: 10px 18px 12px"><canvas id="opener"></canvas></div>
+</section>
+
+<section class="card">
+  <div class="head"><span class="title">三流实时</span><span class="muted">听 · 想 · 说，同一时间轴</span><span class="muted right">最近 12 秒</span></div>
+  <div class="lanes">
+    <div class="names">
+      <div class="name lime"><span>听 · 用户流</span><small id="n-listen">收音</small></div>
+      <div class="name violet"><span>想 · 思考流</span><small id="n-think">每 0.1 秒 token 数</small></div>
+      <div class="name teal"><span>说 · 说话流</span><small id="n-speak">实际播放的声音</small></div>
+      <div class="name events amber"><span>轮次事件</span><small id="n-events">0 个标记</small></div>
+    </div>
+    <canvas id="streams"></canvas>
+  </div>
+  <div class="texts">
+    <div><h3 class="lime">听：实时转写</h3><div class="box" id="listen"></div></div>
+    <div><h3 class="violet">想：F 的思考流</h3><div class="box" id="think"></div></div>
+    <div><h3 class="teal">说：A 的每次调用</h3><div class="box" id="speak"></div></div>
+  </div>
+</section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const RATE = 16000, PACKET = 1280, WINDOW = 12;  // 80 ms microphone packets; seconds on the stream timeline
+const KIND = { opening: "开场白", think: "F 未想完", final: "F 想完后", answer: "回答" };
+// first-speech thresholds: A's first substantive call once F has the first number of tokens up to a sentence end,
+// or at the second number without one (the service's PACES)
+const PACES = [["240/320", "默认"], ["120/160", ""], ["80/120", ""]];
+const ATD = { Opened: "开口", EagerEnd: "停顿", Resumed: "接着说", TurnEnd: "说完", BargeIn: "插话",
+              Backchannel: "附和", HeldBackchannel: "附和" };
+const END = { disconnected: "连接断开", idle: "空闲超时", max_seconds: "达到最长时长", no_audio: "没有收到话筒音频",
+              stall: "话筒音频中断", lagging: "音频处理落后太多", shutdown: "服务停机", user_end: "你结束了对话" };
+const CAPTURE = `class Capture extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Float32Array(${PACKET}); this.n = 0; }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (ch) for (let i = 0; i < ch.length; i++) { this.buf[this.n++] = ch[i];
+      if (this.n === ${PACKET}) { this.port.postMessage(this.buf.slice(0)); this.n = 0; } }
+    return true;
+  } }
+registerProcessor("capture", Capture);`;
+// Plays queued pieces per generation in arrival order; counts only samples copied to the output
+// (underrun zeros are not counted) and reports the generations that moved every 100 ms, at segment changes
+// and when it runs dry.
+const PLAYER = `class Player extends AudioWorkletProcessor {
+  constructor() { super(); this.q = []; this.rendered = {}; this.changed = {}; this.since = 0; this.seg = null; this.dirty = false;
+    this.port.onmessage = (e) => { const m = e.data;
+      if (m.type === "pcm") this.q.push(m);
+      else if (m.type === "cancel") this.q = this.q.filter((p) => p.g !== m.g);
+      else if (m.type === "clear") this.q = []; }; }
+  report() { if (this.dirty) { this.port.postMessage({ rendered: this.changed }); this.changed = {}; this.dirty = false; this.since = 0; } }
+  process(inputs, outputs) {
+    const out = outputs[0][0]; let i = 0;
+    while (i < out.length && this.q.length) {
+      const p = this.q[0];
+      if (p.pos === undefined) { p.pos = 0; if (this.seg !== p.g + ":" + p.s) { this.report(); this.seg = p.g + ":" + p.s; } }
+      const n = Math.min(out.length - i, p.data.length - p.pos);
+      out.set(p.data.subarray(p.pos, p.pos + n), i); i += n; p.pos += n;
+      this.rendered[p.g] = (this.rendered[p.g] || 0) + n; this.changed[p.g] = this.rendered[p.g]; this.dirty = true;
+      if (p.pos >= p.data.length) { this.q.shift(); if (!this.q.length) this.report(); }
+    }
+    out.fill(0, i);
+    this.since += out.length;
+    if (this.since >= 1600) this.report();
+    return true;
+  } }
+registerProcessor("player", Player);`;
+
+// One object per conversation: its socket, audio graph, timers and playback counts. Every socket and
+// worklet callback checks that its session is still the current one, so a late callback of an ended
+// conversation never reaches the next one (whose generations start from 1 again).
+let cur = null;
+let turns = {};     // generation -> {bubble, body, stats, segs, status, draft, t, m (timings), thought, calls}
+let ranges = {};    // generation -> {segment: [start, end)} in the generation's samples
+let rendered = {};  // generation -> samples rendered locally
+let users = {};     // STT turn -> {bubble, body}
+let conv = null;    // this conversation's container in the chat
+let off = null;     // local seconds minus session seconds (the smallest seen: clock offset + least delay)
+let sttOk = true;   // the live transcript works (else a user bubble says how long you spoke)
+let pace = "240/320", paceNow = "240/320";  // chosen on the page / confirmed by the service (from the next turn)
+let latest = null;  // generation shown in the metric strip and the opener timeline
+const lanes = { mic: [], out: [], think: [], say: [], marks: [] };  // local-time samples for the timeline
+
+const now = () => performance.now() / 1000;
+const local = (t) => (off === null ? now() : t + off);
+const sessionNow = () => (off === null ? 0 : now() - off);
+function sync(t) { if (typeof t === "number") off = off === null ? now() - t : Math.min(off, now() - t); }
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function nearBottom(box) { return box.scrollHeight - box.scrollTop - box.clientHeight < 60; }
+function keep(box, fn) { const stick = nearBottom(box); fn(); if (stick) box.scrollTop = box.scrollHeight; }
+function place(node, key) {  // the chat is ordered by session time (user speech start, turn start)
+  node.dataset.key = key;
+  keep($("chat"), () => {
+    const after = [...conv.children].find((c) => Number(c.dataset.key) > key);
+    conv.insertBefore(node, after || null);
+  });
+}
+function regroup(key) {  // an answer placed at ``key``: user pieces after it leave a bubble begun before it
+  for (const b of conv.querySelectorAll(".msg.user:not(.fallback)")) {
+    if (Number(b.dataset.key) >= key) continue;
+    const late = [...b.querySelectorAll(".part")].filter((p) => Number(p.dataset.key) > key);
+    if (!late.length) continue;
+    const nb = el("div", "msg user"), body = el("div", "text");
+    nb.append(el("div", "who", "你"), body);
+    body.append(...late);
+    place(nb, Number(late[0].dataset.key));
+    for (const u of Object.values(users)) if (late.includes(u.part)) u.bubble = nb;
+  }
+}
+function sys(text) { if (conv) place(el("div", "sys", text), sessionNow()); }
+function conn(text, cls) { $("conn").textContent = text; $("conn").className = cls || ""; }
+function send(sess, obj) { if (sess.ws && sess.ws.readyState === 1) sess.ws.send(JSON.stringify(obj)); }
+function ms(x) { return x === undefined ? "–" : x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} s`; }
+function mark(t, label, color) { lanes.marks.push({ t, label, color }); }
+
+// ---- answer segments (text states follow local playback) ----
+function setSeg(g, s, state) {
+  const seg = turns[g]?.segs[s];
+  if (!seg || ["played", "cut", "cancelled", "withdrawn"].includes(seg.state)) return;
+  seg.state = state;
+  seg.span.className = "seg " + state;
+  if (state === "cut") {  // the played part stays plain, the rest is struck out
+    const text = seg.span.textContent, k = Math.round(text.length * progress(g, s));
+    seg.span.textContent = text.slice(0, k);
+    seg.span.append(el("span", "rest", text.slice(k)));
+  }
+}
+function progress(g, s) {
+  const r = ranges[g]?.[s];
+  if (!r || r[1] <= r[0]) return 0;
+  return Math.max(0, Math.min(1, ((rendered[g] || 0) - r[0]) / (r[1] - r[0])));
+}
+function paint(g) {
+  const t = turns[g];
+  if (!t) return;
+  for (const [s, seg] of Object.entries(t.segs)) {
+    const p = progress(g, s);
+    if (p > 0 && seg.state === "pending") setSeg(g, s, "playing");
+    if (seg.state === "playing") seg.span.style.backgroundSize = `${(p * 100).toFixed(1)}% 100%`;
+  }
+}
+function closeTurn(t, at) {  // F and playback stop at the latest at the turn's end
+  for (const p of Object.values(t.plays)) if (p.e == null) p.e = at;
+  if (!t.fDone) { t.fDone = true; if (t.fs != null) t.fe = at; }
+}
+function finish(g, cls, label, interrupted, at) {
+  const t = turns[g];
+  if (!t || t.status) return;
+  closeTurn(t, at);
+  t.status = cls;
+  for (const [s, seg] of Object.entries(t.segs)) {
+    if (cls === "done") continue;
+    setSeg(g, s, interrupted.includes(Number(s)) ? "cut" : "cancelled");
+  }
+  t.label = label;
+  stats(g);
+}
+function withdraw(g, tag, at) {
+  const t = turns[g];
+  if (!t || t.status) return;
+  for (const s of Object.keys(t.segs)) setSeg(g, s, "withdrawn");
+  closeTurn(t, at);
+  t.status = "withdrawn";
+  t.bubble.classList.add("withdrawn");
+  t.draftTag.textContent = tag;
+  t.label = "撤回";
+  stats(g);
+  if (t.fallback) t.fallback.remove();
+}
+
+// ---- per-turn timings (session seconds from the turn start: the turn taking's pause / end decision) ----
+function first(g, key, t) { const m = turns[g]?.m; if (m && m[key] === undefined && typeof t === "number") { m[key] = Math.max(0, t - turns[g].t); stats(g); } }
+function stats(g) {
+  const t = turns[g];
+  if (!t) return;
+  const m = t.m, parts = [];
+  if (t.think) parts.push(`思考首 token ${ms(m.think)}`);
+  parts.push(`回答首 token ${ms(m.answer)}`, `首包语音 ${ms(m.audio)}`, `首播 ${ms(m.play)}`);
+  if (t.think) parts.push(`思考 ${m.tokens || 0} token`);
+  if (t.think && Object.keys(t.plays).length) parts.push(`重叠 ${ms(overlap(t))}`, `F 未想完时生成 ${early(t)} 段`);
+  parts.push(`A 调用 ${m.calls || 0} 次`, `门槛 ${t.pace}`);
+  t.stats.textContent = "";
+  if (t.label) t.stats.append(el("span", `st ${t.status}`, t.label + " · "));
+  t.stats.append(parts.join(" · "));
+  if (t.status !== "withdrawn") show(g);
+}
+function overlap(t) {  // seconds of playback while F was still thinking (merged intervals, session times)
+  if (!t.think || t.fs == null) return 0;
+  const nowS = sessionNow(), fe = t.fe ?? nowS;
+  const ivs = [];
+  for (const p of Object.values(t.plays)) {
+    const a = Math.max(p.s, t.fs), b = Math.min(p.e ?? nowS, fe);
+    if (b > a) ivs.push([a, b]);
+  }
+  if (!ivs.length) return 0;
+  ivs.sort((x, y) => x[0] - y[0]);
+  let sum = 0, [curA, curB] = ivs[0];
+  for (let i = 1; i < ivs.length; i++) {
+    const [a, b] = ivs[i];
+    if (a > curB) { sum += curB - curA; curA = a; curB = b; }
+    else if (b > curB) curB = b;
+  }
+  return sum + (curB - curA);
+}
+function early(t) { return t.calls.filter((c) => c.kind === "think" && c.text).length; }
+function show(g) {
+  const t = turns[g], m = t.m;
+  latest = g;
+  $("m-overlap").textContent = t.think ? ms(overlap(t)) : "不思考";
+  $("m-early").textContent = `F 未想完时生成 ${early(t)} 段 · 门槛 ${t.pace}`;
+  $("o-info").textContent = `第 ${g} 轮 · 门槛 ${t.pace} · F ${m.tokens || 0} token${t.fDone ? "" : "…"} · 重叠 ${ms(overlap(t))}`;
+  $("m-think").textContent = t.think ? ms(m.think) : "不思考";
+  $("m-answer").textContent = ms(m.answer);
+  $("m-audio").textContent = ms(m.audio);
+  $("m-play").textContent = ms(m.play);
+  $("m-turn").textContent = `第 ${g} 轮`;
+  $("m-sub").textContent = `${t.think ? `F 想了 ${m.tokens || 0} token · ` : ""}A 调用 ${m.calls || 0} 次 · 从判停起算`;
+}
+
+// ---- the user's words (live transcript: speech pieces split at silences; neighbouring pieces with no
+// answer in between share one bubble) ----
+function onTranscript(m) {
+  if (m.kind === "failed") { sttOk = false; sys(`实时转写不可用（${m.text}），改为显示你说了多久`); return; }
+  sync(m.t);
+  let u = users[m.turn];
+  if (!u) {
+    if (m.kind === "final" && !m.text) return;
+    const key = m.start ?? m.t, part = el("span", "part draft", "…");
+    part.dataset.key = key;
+    const after = [...conv.children].find((c) => Number(c.dataset.key) > key);
+    const prev = after ? after.previousElementSibling : conv.lastElementChild;
+    if (prev && prev.matches(".msg.user:not(.fallback)")) {
+      keep($("chat"), () => prev.querySelector(".text").append(part));
+      u = users[m.turn] = { bubble: prev, part };
+    } else {
+      const bubble = el("div", "msg user"), body = el("div", "text");
+      body.append(part);
+      bubble.append(el("div", "who", "你"), body);
+      place(bubble, key);
+      u = users[m.turn] = { bubble, part };
+    }
+  }
+  if (m.kind === "final") {
+    delete users[m.turn];
+    keep($("chat"), () => {
+      if (!m.text) { u.part.remove(); if (!u.bubble.querySelector(".part")) u.bubble.remove(); }
+      else { u.part.textContent = m.text; u.part.className = "part"; }
+    });
+    $("hearing").textContent = "–";
+    keep($("listen"), () => { $("listen").querySelector(".now")?.remove(); if (m.text) $("listen").append(el("div", "past", m.text)); });
+  } else if (m.kind === "draft") {  // each draft replaces the piece's text so far (it may be empty again)
+    keep($("chat"), () => { u.part.textContent = m.text || "…"; });
+    $("hearing").textContent = m.text || "…";
+    keep($("listen"), () => {
+      let n = $("listen").querySelector(".now");
+      if (!n) { n = el("div", "now"); $("listen").append(n); }
+      n.textContent = m.text || "…";
+    });
+  }
+}
+
+const handlers = {
+  turn_start(e) {
+    const g = e.generation;
+    const bubble = el("div", "msg bot" + (e.draft ? " draft" : "")), who = el("div", "who");
+    who.append(el("span", "", "Assistant"), el("span", "tag", e.think ? "带思考" : "直接回答"));
+    const draftTag = el("span", "tag", "草稿：停顿时先准备，不播放");
+    if (e.draft) who.append(draftTag);
+    const body = el("div", "text"), st = el("div", "stats");
+    bubble.append(who, body, st);
+    regroup(e.t);
+    place(bubble, e.t);
+    let fallback = null;
+    if (!sttOk) {
+      fallback = el("div", "msg user fallback");
+      fallback.append(el("div", "who", "你"), el("div", "text", `（你说了 ${e.user_seconds.toFixed(1)} 秒）`));
+      place(fallback, e.t - 0.001);
+    }
+    turns[g] = { bubble, body, stats: st, draftTag, fallback, segs: {}, status: null, draft: e.draft, t: e.t,
+                 think: e.think, m: {}, pace: paceNow, fs: null, fe: null, fDone: !e.think, calls: [], plays: {}, flash: 0 };
+    for (const [box, cls] of [[$("think"), "turnhead"], [$("speak"), "turnhead"]])
+      keep(box, () => box.append(el("div", cls, `第 ${g} 轮${box.id === "think" && !e.think ? " · 本轮不思考" : ""}`)));
+    const span = el("span");
+    keep($("think"), () => $("think").append(span));
+    turns[g].thought = span;
+    $("rounds").textContent = `第 ${g} 轮`;
+    stats(g);
+  },
+  draft_committed(e) {
+    const t = turns[e.generation];
+    if (!t) return;
+    t.draft = false;
+    t.bubble.classList.remove("draft");
+    t.draftTag.remove();
+    for (const s of Object.keys(t.segs)) setSeg(e.generation, s, "pending");
+    paint(e.generation);
+  },
+  draft_withdrawn(e) { withdraw(e.generation, e.status === "failed" ? "草稿失败，已撤回" : "你接着说了，草稿撤回", e.t); },
+  segment_submitted(e) {
+    const t = turns[e.generation];
+    if (!t) return;
+    const span = el("span", "seg", e.text);
+    t.segs[e.segment] = { span, state: null, text: e.text };
+    keep($("chat"), () => t.body.append(span));
+    setSeg(e.generation, e.segment, t.draft ? "draft" : "pending");
+    paint(e.generation);
+    if (t.m.answer === undefined) mark(local(e.t), "首字", "teal");
+    first(e.generation, "answer", e.t);
+  },
+  segment_audio(e) { first(e.generation, "audio", e.t); },
+  segment_started(e) {
+    const t = turns[e.generation];
+    if (!t) return;
+    if (t.m.play === undefined) mark(local(e.start), "首播", "lime");
+    first(e.generation, "play", e.start);
+    t.plays[e.segment] = { s: e.start, e: null };
+    lanes.say.push({ t: local(e.start), text: t.segs[e.segment]?.text || "" });
+  },
+  segment_played(e) {
+    const p = turns[e.generation]?.plays[e.segment];
+    if (p && p.e == null) p.e = e.t;
+    setSeg(e.generation, e.segment, "played");
+    stats(e.generation);
+  },
+  turn_done(e) { finish(e.generation, "done", "完成", [], e.t); },
+  turn_cancelled(e) { finish(e.generation, "cut", "被打断：没播完的部分不进入对话历史", e.interrupted || [], e.t); },
+  turn_failed(e) { finish(e.generation, "cut", "失败", e.interrupted || [], e.t); },
+  pace(e) { paceNow = e.preset; sys(`开口门槛：${e.preset}（从下一轮起）`); },
+  think_step(e) {
+    const t = turns[e.generation];
+    if (!t) return;
+    keep($("think"), () => t.thought.append(e.text || ""));
+    lanes.think.push({ t: local(e.t), n: e.tokens || 0 });
+    t.m.tokens = e.total;
+    if (e.tokens > 0) first(e.generation, "think", e.t);  // a step that only closes the thinking has none
+    if (e.tokens > 0 && t.fs == null) t.fs = e.t;
+    if (e.closed_by && !t.fDone) {
+      t.fDone = true;
+      const end = typeof e.stream_ended_ago === "number" ? e.t - e.stream_ended_ago : e.t;
+      t.fe = t.fs != null ? Math.max(t.fs, end) : end;
+    }
+    stats(e.generation);
+  },
+  answer_step(e) {
+    const t = turns[e.generation];
+    if (t) {
+      t.m.calls = (t.m.calls || 0) + 1;
+      t.calls.push({ s: e.t - (e.seconds || 0), t: e.t, f: e.think_tokens, kind: e.kind, text: e.text });  // a call logs at its end
+      if (e.text) t.flash = now();
+      stats(e.generation);
+    }
+    const row = el("div", "call");
+    row.append(el("span", "k", KIND[e.kind] || e.kind), el("span", "f", `F 已想 ${e.think_tokens}`),
+               el("span", e.text ? "" : "e", e.text || "（这次没说话）"));
+    keep($("speak"), () => $("speak").append(row));
+  },
+  speech_failed(e) { sys(`第 ${e.generation} 轮语音合成失败`); },
+  model_failed(e) { sys(`第 ${e.generation} 轮模型失败`); },
+  session_end(e) { sys(`对话结束：${END[e.reason] || e.reason}`); },
+};
+for (const name of Object.keys(ATD)) handlers[name] = (e) => {
+  mark(local(typeof e.at === "number" ? e.at : e.t), ATD[name], name === "BargeIn" ? "red" : "amber");
+  if (name === "BargeIn") sys("—— 插话 ——");
+};
+
+// ---- the three streams on one time axis ----
+function analyser(ctx, node) {
+  const a = ctx.createAnalyser();
+  a.fftSize = 512;
+  node.connect(a);
+  return { node: a, buf: new Float32Array(a.fftSize) };
+}
+function peak(a) {
+  a.node.getFloatTimeDomainData(a.buf);
+  let p = 0;
+  for (const x of a.buf) p = Math.max(p, Math.abs(x));
+  return Math.min(1, Math.sqrt(p) * 1.15);
+}
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim(); }
+const COLORS = {};
+function drawOpener() {  // the latest turn from its start: F thinking, A calls, playback, overlap
+  const cv = $("opener"), dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const c = cv.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  c.font = "12px system-ui, sans-serif"; c.textBaseline = "middle";
+  const t = latest != null ? turns[latest] : null;
+  if (!t) { c.fillStyle = COLORS.muted; c.fillText("还没有回答", 8, h / 2); return; }
+  const t0 = t.t, nowS = sessionNow(), fe = t.fe ?? (t.fDone ? null : nowS);
+  const firstPlay = Math.min(...Object.values(t.plays).map((p) => p.s), Infinity);
+  const span = Math.min(15, Math.ceil(Math.max(6, (fe ?? t0) - t0 + 2, (isFinite(firstPlay) ? firstPlay - t0 : 0) + 3)));
+  const L = 64, X = (s) => L + ((s - t0) / span) * (w - L - 8), ROW = { F: 18, A: 54, P: 90 };
+  c.strokeStyle = COLORS.line;
+  for (let k = 0; k <= span; k++) { const x = Math.round(X(t0 + k)) + 0.5; c.beginPath(); c.moveTo(x, 4); c.lineTo(x, 106); c.stroke(); }
+  if (t.think && t.fs != null)  // overlap shading
+    for (const p of Object.values(t.plays)) {
+      const a = Math.max(p.s, t.fs), b = Math.min(p.e ?? nowS, fe ?? t.fs);
+      if (b > a) { c.fillStyle = "rgba(211,240,138,.18)"; c.fillRect(X(a), 4, X(b) - X(a), 102); }
+    }
+  c.fillStyle = COLORS.muted;
+  c.fillText("F 思考", 4, ROW.F); c.fillText("A 调用", 4, ROW.A); c.fillText("播放", 4, ROW.P);
+  if (t.fs != null) {
+    const x0 = X(t.fs), x1 = X(fe ?? t.fs);
+    c.fillStyle = COLORS.violet; c.fillRect(x0, ROW.F - 7, Math.max(2, x1 - x0), 14);
+    c.fillText(`${t.m.tokens || 0} token${t.fDone ? "" : "…"}`, Math.min(x1 + 6, w - 90), ROW.F);
+  } else if (!t.think) { c.fillText("本轮不思考", L + 4, ROW.F); }
+  for (const call of t.calls) {  // from the call's start to its end; filled when it said something
+    const x0 = X(call.s), x1 = Math.max(X(call.t), x0 + 3);
+    c.strokeStyle = COLORS.teal; c.fillStyle = COLORS.teal;
+    if (call.text) c.fillRect(x0, ROW.A - 6, x1 - x0, 12); else c.strokeRect(x0 + 0.5, ROW.A - 5.5, x1 - x0, 11);
+    if (call.kind === "think") { c.fillStyle = COLORS.muted; c.fillText(`F ${call.f}`, x0, ROW.A - 15); }
+  }
+  c.fillStyle = COLORS.teal;
+  for (const p of Object.values(t.plays)) c.fillRect(X(p.s), ROW.P - 7, Math.max(2, X(p.e ?? nowS) - X(p.s) - 2), 14);
+  c.fillStyle = COLORS.muted; c.font = "11px system-ui, sans-serif"; c.textBaseline = "alphabetic";
+  for (let k = 0; k <= span; k += span > 10 ? 2 : 1) c.fillText(k ? `${k} s` : "判停", X(t0 + k) - (k ? 8 : 10), h - 4);
+}
+function draw() {
+  requestAnimationFrame(draw);
+  const t1 = now(), t0 = t1 - WINDOW;
+  if (cur?.mic) lanes.mic.push({ t: t1, v: peak(cur.mic) });
+  if (cur?.out) lanes.out.push({ t: t1, v: peak(cur.out) });
+  for (const k of Object.keys(lanes)) { const a = lanes[k]; let i = 0; while (i < a.length && a[i].t < t0 - 1) i++; if (i) a.splice(0, i); }
+  if (cur?.mic) {
+    const v = lanes.mic.length ? lanes.mic[lanes.mic.length - 1].v : 0;
+    $("dot").style.transform = `scale(${1 + v * 1.4})`;
+  }
+  const cv = $("streams"), dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const c = cv.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  for (const k of ["lime", "violet", "teal", "amber", "red", "line", "muted", "panel2", "ink"]) COLORS[k] ||= css(k);
+  const X = (t) => ((t - t0) / WINDOW) * w, LANE = 52, GAP = 8, Y = [0, LANE + GAP, 2 * (LANE + GAP)], EV = 3 * (LANE + GAP);
+  c.fillStyle = COLORS.panel2;
+  for (const y of Y) c.fillRect(0, y, w, LANE);
+  c.strokeStyle = COLORS.line; c.lineWidth = 1;
+  for (let s = Math.ceil(t0); s <= t1; s++) { const x = Math.round(X(s)) + 0.5; c.beginPath(); c.moveTo(x, 0); c.lineTo(x, EV + 44); c.stroke(); }
+  const wave = (arr, y, color) => {
+    c.fillStyle = color;
+    for (const p of arr) { if (p.t < t0) continue; const hh = Math.max(1, p.v * (LANE - 6)); c.fillRect(X(p.t), y + (LANE - hh) / 2, 2, hh); }
+  };
+  wave(lanes.mic, Y[0], COLORS.lime);
+  wave(lanes.out, Y[2], COLORS.teal);
+  const bins = {};  // tokens per 0.1 s
+  for (const p of lanes.think) if (p.t >= t0) { const b = Math.floor(p.t * 10); bins[b] = (bins[b] || 0) + p.n; }
+  c.fillStyle = COLORS.violet;
+  for (const [b, n] of Object.entries(bins)) { const hh = Math.min(LANE - 6, 3 + n * 1.2); c.fillRect(X(b / 10), Y[1] + LANE - 3 - hh, Math.max(2, w / WINDOW / 10 - 1), hh); }
+  c.font = "12px system-ui, sans-serif"; c.textBaseline = "top";
+  for (let i = 0; i < lanes.say.length; i++) {  // spoken segments' text, clipped at the next one
+    const s = lanes.say[i], x = X(s.t), next = i + 1 < lanes.say.length ? X(lanes.say[i + 1].t) : w;
+    if (next < 0 || x > w) continue;
+    c.save(); c.beginPath(); c.rect(Math.max(0, x), Y[2], next - Math.max(0, x) - 4, LANE); c.clip();
+    c.fillStyle = COLORS.ink; c.fillText(s.text, x + 3, Y[2] + 3); c.restore();
+  }
+  const rows = [-1e9, -1e9];
+  let shown = 0;
+  for (const m of lanes.marks) {
+    const x = X(m.t);
+    if (x < -40 || x > w + 40) continue;
+    shown++;
+    c.strokeStyle = COLORS[m.color]; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(x + 0.5, 0); c.lineTo(x + 0.5, EV); c.stroke(); c.setLineDash([]);
+    const tw = c.measureText(m.label).width + 12, r = x - tw / 2 >= rows[0] ? 0 : 1, y = EV + 4 + r * 22;
+    rows[r] = x + tw / 2 + 4;
+    c.strokeStyle = COLORS[m.color]; c.fillStyle = COLORS.panel2;
+    c.beginPath(); c.roundRect(x - tw / 2, y, tw, 18, 5); c.fill(); c.stroke();
+    c.fillStyle = COLORS[m.color]; c.fillText(m.label, x - tw / 2 + 6, y + 3);
+  }
+  $("n-events").textContent = `${shown} 个标记`;
+  drawOpener();
+  c.fillStyle = COLORS.muted; c.font = "11px system-ui, sans-serif"; c.textBaseline = "alphabetic";
+  c.fillText(`−${WINDOW} 秒`, 2, h - 2); c.fillText(`−${WINDOW / 2} 秒`, w / 2 - 14, h - 2); c.fillText("现在", w - 26, h - 2);
+}
+
+// ---- phase: listening / thinking / speaking ----
+function phase() {
+  let name = "未开始", cls = "", hint = "点「开始对话」，允许使用麦克风后就可以说话";
+  if (cur && cur.ending) { name = "正在结束…"; hint = "正在收尾并保存本次对话"; }
+  else if (cur && !cur.ready) { name = "连接中…"; hint = "正在连接服务"; }
+  else if (cur) {
+    const open = Object.values(turns).filter((t) => !t.status);
+    const playing = open.some((t) => Object.values(t.segs).some((s) => s.state === "playing"));
+    const thinking = open.some((t) => !t.fDone), wording = open.some((t) => now() - t.flash < 0.6);
+    $("l-f").classList.toggle("on", thinking); $("l-a").classList.toggle("on", wording); $("l-p").classList.toggle("on", playing);
+    if (playing && thinking) { name = "边想边说"; cls = "both"; hint = "F 还在想，A 已经在说"; }
+    else if (playing) { name = "说话中"; cls = "speak"; hint = "随时可以插话打断"; }
+    else if (open.length) { name = "思考中"; cls = "think"; hint = open.some((t) => t.draft) ? "你停顿了，先起草回答；接着说会撤回" : "F 在想，A 准备开口"; }
+    else { name = "聆听中"; cls = "listen"; hint = "说吧，停顿后它会接着回答"; }
+  }
+  $("phase").textContent = name; $("phint").textContent = hint; $("orb").className = "orb " + cls;
+  $("ready").textContent = cur?.ready ? "对话中" : "";
+  if (latest != null && turns[latest]) show(latest);  // the overlap grows while it plays
+  if (!cur) for (const id of ["l-f", "l-a", "l-p"]) $(id).classList.remove("on");
+}
+setInterval(phase, 150);
+requestAnimationFrame(draw);
+
+// ---- connection ----
+function clock(seconds) {
+  return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+}
+function onPCM(sess, buf) {
+  if (sess.ending) return;  // ended by the user: nothing more is played
+  const h = new DataView(buf, 0, 16);
+  const g = h.getUint32(0, true), s = h.getUint32(4, true), offset = h.getUint32(8, true), n = h.getUint32(12, true);
+  const pcm = new Int16Array(buf, 16, n), data = new Float32Array(n);
+  for (let i = 0; i < n; i++) data[i] = pcm[i] / 32768;
+  const r = (ranges[g] ||= {});
+  r[s] = r[s] ? [r[s][0], offset + n] : [offset, offset + n];
+  sess.player.port.postMessage({ type: "pcm", g, s, data }, [data.buffer]);
+}
+function onMessage(sess, m) {
+  if (m.type === "ready") {
+    sess.ready = true;
+    const began = performance.now();
+    conn("对话中", "on");
+    $("limit").textContent = clock(m.info?.max_seconds || 900);
+    sess.timer = setInterval(() => { $("clock").textContent = clock((performance.now() - began) / 1000); }, 500);
+    sess.pinger = setInterval(() => {
+      sess.pings[++sess.pingId] = performance.now();
+      send(sess, { type: "ping", id: sess.pingId, t: Date.now(), rtt: sess.rtt });
+    }, 2000);
+    $("chips").textContent = "";
+    for (const text of [`模型 ${m.info?.model}`, `语音 ${m.info?.speech}`, `话轮 ${m.info?.turn_taking}`, `转写 ${m.info?.transcript || "无"}`])
+      $("chips").append(el("span", "chip", text));
+    sttOk = Boolean(m.info?.transcript) && m.info.transcript !== "关闭";
+    send(sess, { type: "pace", preset: pace });
+    sys("可以说话了");
+  } else if (m.type === "events") {
+    for (const e of m.events) { sync(e.t); (handlers[e.event] || (() => {}))(e); }
+  } else if (m.type === "transcript") {
+    onTranscript(m);
+  } else if (m.type === "cancel") {
+    sess.player.port.postMessage({ type: "cancel", g: m.generation });
+  } else if (m.type === "pong") {
+    const sent = sess.pings[m.id];
+    if (sent) { sess.rtt = Math.round(performance.now() - sent); delete sess.pings[m.id]; $("rtt").textContent = `${sess.rtt} ms`; }
+  } else if (m.type === "busy") {
+    conn("有人正在对话，请稍后再试", "bad");
+  } else if (m.type === "offline") {
+    conn("服务未上线", "bad");
+  } else if (m.type === "broken") {
+    conn("服务出错，需要重启", "bad");
+  } else if (m.type === "end") {
+    conn(`已结束（${END[m.reason] || m.reason}）`);
+  }
+}
+
+async function start() {
+  if (cur) return;
+  const sess = cur = { ready: false, pings: {}, pingId: 0, rtt: null };
+  const mine = () => cur === sess;
+  turns = {}; ranges = {}; rendered = {}; users = {}; off = null; sttOk = true;
+  for (const a of Object.values(lanes)) a.length = 0;  // the dashboard shows only this conversation
+  for (const id of ["listen", "think", "speak"]) $(id).textContent = "";
+  for (const id of ["m-think", "m-answer", "m-audio", "m-play", "m-turn", "rtt", "hearing"]) $(id).textContent = "–";
+  $("m-sub").textContent = "均从判停（轮次开始）起算";
+  $("m-overlap").textContent = "–"; $("m-early").textContent = "F 还在想时已经在播放"; $("o-info").textContent = "–";
+  latest = null; paceNow = "240/320";
+  $("rounds").textContent = "尚未开始";
+  $("clock").textContent = "00:00";
+  if ($("chat").childElementCount) $("chat").append(el("div", "sys divider", "—— 新对话 ——"));
+  conv = el("div", "conv");
+  $("chat").append(conv);
+  $("start").disabled = true;
+  try {
+    const ctx = sess.ctx = new AudioContext({ sampleRate: RATE });
+    if (ctx.sampleRate !== RATE) throw new Error(`浏览器不支持 16 kHz 的音频环境（实际 ${ctx.sampleRate} Hz），请用桌面版 Chrome 或 Edge`);
+    sess.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true,
+                                                                       noiseSuppression: true, autoGainControl: true } });
+    for (const code of [CAPTURE, PLAYER])
+      await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "application/javascript" })));
+    if (!mine()) return;
+    sess.source = ctx.createMediaStreamSource(sess.stream);
+    const capture = sess.capture = new AudioWorkletNode(ctx, "capture");
+    const player = sess.player = new AudioWorkletNode(ctx, "player", { outputChannelCount: [1] });
+    player.connect(ctx.destination);
+    sess.source.connect(capture);
+    sess.mic = analyser(ctx, sess.source);
+    sess.out = analyser(ctx, player);
+    capture.port.onmessage = (e) => {
+      if (!mine()) return;
+      const x = e.data;
+      let sum = 0;
+      const pcm = new Int16Array(x.length);
+      for (let i = 0; i < x.length; i++) { sum += x[i] * x[i]; pcm[i] = Math.max(-1, Math.min(1, x[i])) * 32767; }
+      $("level").style.width = `${Math.min(100, Math.sqrt(sum / x.length) * 400).toFixed(0)}%`;
+      if (sess.ready && sess.ws && sess.ws.readyState === 1) sess.ws.send(pcm.buffer);
+    };
+    player.port.onmessage = (e) => {
+      if (!mine()) return;
+      for (const [g, n] of Object.entries(e.data.rendered)) {
+        rendered[g] = n;
+        send(sess, { type: "played", generation: Number(g), samples: n });
+        paint(Number(g));
+      }
+    };
+    await ctx.resume();
+  } catch (err) {
+    conn(err.message || String(err), "bad");
+    stop(sess);
+    return;
+  }
+  if (!mine()) return;
+  conn("连接中…");
+  const ws = sess.ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.binaryType = "arraybuffer";
+  ws.onmessage = (ev) => {
+    if (mine()) typeof ev.data === "string" ? onMessage(sess, JSON.parse(ev.data)) : onPCM(sess, ev.data);
+  };
+  ws.onclose = () => {
+    if (!mine()) return;
+    if (["对话中", "连接中…", "正在结束…"].includes($("conn").textContent)) conn("连接断开", "bad");
+    stop(sess);
+  };
+  ws.onerror = () => { if (mine()) conn("连接失败", "bad"); };
+  ws.onopen = () => send(sess, { type: "log", event: "hello", ua: navigator.userAgent, rate: sess.ctx.sampleRate });
+  $("stop").disabled = false;
+}
+
+function end(sess) {  // the End button: the service ends the conversation; its last words and "end" still arrive
+  if (!sess || sess.stopped || sess.ending) return;
+  if (!sess.ready || !sess.ws || sess.ws.readyState !== 1) return stop(sess);
+  sess.ending = true;
+  sess.ready = false;  // no more microphone audio goes out
+  send(sess, { type: "end" });
+  if (sess.player) sess.player.port.postMessage({ type: "clear" });
+  if (sess.stream) sess.stream.getTracks().forEach((t) => t.stop());
+  conn("正在结束…");
+  $("stop").disabled = true;
+  sess.endTimer = setTimeout(() => { conn("已结束（服务端仍在收尾，记录照常保存）"); stop(sess); }, 15000);
+}
+
+function stop(sess) {  // releases only this session's resources
+  if (!sess || sess.stopped) return;
+  sess.stopped = true;
+  sess.ready = false;
+  clearInterval(sess.timer); clearInterval(sess.pinger); clearTimeout(sess.endTimer);
+  if (sess.player) sess.player.port.postMessage({ type: "clear" });  // drop everything still queued
+  if (sess.ws && sess.ws.readyState <= 1) sess.ws.close();
+  if (sess.source) sess.source.disconnect();
+  if (sess.stream) sess.stream.getTracks().forEach((t) => t.stop());
+  if (sess.ctx) sess.ctx.close();
+  if (cur === sess) {
+    cur = null;
+    for (const [g, t] of Object.entries(turns)) {  // finalize turns that did not receive an end event
+      if (t.status) continue;
+      const at = off !== null ? sessionNow() : t.t;
+      if (t.draft) withdraw(g, "对话结束，草稿撤回", at);
+      else {
+        const cut = Object.entries(t.segs).filter(([, seg]) => seg.state === "playing").map(([s]) => Number(s));
+        finish(g, "cut", "对话结束", cut, at);
+      }
+    }
+    for (const [k, u] of Object.entries(users)) {  // clear or settle unfinished STT drafts
+      delete users[k];
+      if (!u.part.textContent || u.part.textContent === "…") {
+        u.part.remove(); if (!u.bubble.querySelector(".part")) u.bubble.remove();
+      } else { u.part.className = "part"; }
+    }
+    $("listen").querySelector(".now")?.remove();
+    if (latest != null && turns[latest]) show(latest);
+    $("level").style.width = "0";
+    $("dot").style.transform = "";
+    $("hearing").textContent = "–";
+    $("start").disabled = false;
+    $("stop").disabled = true;
+  }
+}
+
+function choosePace(name) {
+  pace = name;
+  const [need, cap] = name.split("/");
+  for (const b of $("paces").children) b.setAttribute("aria-pressed", String(b.dataset.preset === name));
+  $("pace-note").textContent = `F 想到 ${need} 个 token 之后，在第一个句末让 A 开口；一直没有句末就在 ${cap} 个 token 时开口（F 先想完则直接开口）。改动从下一轮起生效。`;
+  if (cur?.ready) send(cur, { type: "pace", preset: name });
+}
+for (const [name, tag] of PACES) {
+  const b = el("button", "", name + (tag ? `（${tag}）` : ""));
+  b.dataset.preset = name;
+  b.onclick = () => choosePace(name);
+  $("paces").append(b);
+}
+choosePace(pace);
+
+$("start").onclick = start;
+$("stop").onclick = () => end(cur);
+</script>
+</body>
+</html>
