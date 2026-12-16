@@ -30,13 +30,11 @@ PACES = {"240/320": (240, 320), "120/160": (120, 160), "80/120": (80, 120)}
 
 
 def set_pace(live: LiveSession, preset: str) -> None:
-    """Turns started from now on use ``preset``: a turn takes the session's config with its ``turn_start``
-    (under the session lock, so the ``pace`` event and the next ``turn_start`` are in order)."""
     need, cap = PACES[preset]
     with live.lock:
-        config = dataclasses.replace(live.config, first_think_tokens=need,
-                                     policy=dataclasses.replace(live.config.policy, think_first_tokens=cap)).validate()
-        live.config = live.engine.config = config
+        cfg = dataclasses.replace(live.config, first_think_tokens=need,
+                                  policy=dataclasses.replace(live.config.policy, think_first_tokens=cap)).validate()
+        live.config = live.engine.config = cfg
         live.log("pace", preset=preset, first_think_tokens=need, think_first_tokens=cap)
 
 NewSession = Callable[[Clock, Callable[[Timeline], PCMPlayer]], LiveSession]
@@ -46,11 +44,9 @@ class LocalConnection:
     def __init__(self, ws: web.WebSocketResponse, info: dict) -> None:
         self.ws, self.info = ws, info
 
-    async def send_bytes(self, data: bytes) -> None:
-        await self.ws.send_bytes(data)
-
-    async def send_json(self, obj: dict) -> None:
-        await self.ws.send_str(json.dumps(obj, ensure_ascii=False))
+    async def send_bytes(self, data: bytes) -> None: await self.ws.send_bytes(data)
+    async def send_json(self, obj: dict) -> None: await self.ws.send_str(json.dumps(obj, ensure_ascii=False))
+    async def close(self) -> None: await self.ws.close()
 
     async def receive(self) -> tuple[str, Any] | None:
         while True:
@@ -65,9 +61,6 @@ class LocalConnection:
                 continue
             if isinstance(obj, dict):
                 return "json", obj
-
-    async def close(self) -> None:
-        await self.ws.close()
 
     def force_close(self) -> None:
         transport = getattr(getattr(self.ws, "_req", None), "transport", None)
@@ -101,16 +94,15 @@ class VoiceService:
         self.new_session, self.atd, self.out_root = new_session, atd, Path(out_root)
         self.stt_factory = stt_factory  # on_text -> an STT session (start / feed / close), or None
         self.info = {**(info or {}), "max_seconds": max_seconds, "idle_seconds": idle_seconds}
-        self.max_seconds, self.idle_seconds = max_seconds, idle_seconds
-        self.reset_timeout, self.join_timeout = reset_timeout, join_timeout
-        self.mic_args = mic_args or {}
-        self.state, self.broken_reason, self.closing = "idle", "", False  # idle | busy | broken
+        self.max_seconds, self.idle_seconds, self.reset_timeout, self.join_timeout = max_seconds, idle_seconds, reset_timeout, join_timeout
+        self.mic_args, self.state, self.broken_reason, self.closing = mic_args or {}, "idle", "", False
         self.current: _Conversation | None = None
-        self._slot_done: asyncio.Event | None = None  # covers claim() through serve()/_finish() for shutdown()
-        self.saved: list[Path] = []  # record directories, in order
+        self._slot_done: asyncio.Event | None = None
+        self._reset_task: asyncio.Task | None = None
+        self._cleanup_tasks: set[asyncio.Task] = set()
+        self.saved: list[Path] = []
 
     def claim(self) -> str | None:
-        """Take the conversation slot (event-loop thread, no await in between); else why not."""
         if self.closing:
             return "offline"
         if self.state != "idle":
@@ -119,7 +111,6 @@ class VoiceService:
         return None
 
     def release_claim(self) -> None:
-        """Undo ``claim()`` when the connection failed before ``serve()`` began."""
         if self.current is None:
             if self.state == "busy":
                 self.state = "idle"
@@ -129,6 +120,28 @@ class VoiceService:
     def _break(self, reason: str) -> None:
         self.state, self.broken_reason = "broken", reason
         print(f"voice service broken: {reason}", flush=True)
+
+    async def _disconnect_atd_quietly(self) -> None:
+        if self.atd is not None and hasattr(self.atd, "disconnect"):
+            try:
+                await asyncio.to_thread(self.atd.disconnect)
+            except Exception:
+                pass
+
+    def _on_reset_done(self, task: asyncio.Task) -> None:
+        if self._reset_task is task:
+            self._reset_task = None
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is None and (self.state == "broken" or self.current is None) \
+                and self.atd is not None and hasattr(self.atd, "disconnect"):
+            try:
+                t = asyncio.create_task(self._disconnect_atd_quietly())
+                self._cleanup_tasks.add(t)
+                t.add_done_callback(self._cleanup_tasks.discard)
+            except RuntimeError:
+                pass
 
     async def serve(self, conn) -> None:
         """Run one conversation on ``conn``; the slot was claimed with ``claim``."""
@@ -158,10 +171,15 @@ class VoiceService:
         if self.closing:
             return False
         if self.atd is not None:
-            # Distinguish outer reset_timeout (reset thread may still run -> broken) from
-            # ATD's own bounded errors/timeouts (already cleaned up -> stay idle for retry).
             reset_task = asyncio.create_task(asyncio.to_thread(self.atd.reset))
-            done, _ = await asyncio.wait({reset_task}, timeout=self.reset_timeout)
+            self._reset_task = reset_task
+            reset_task.add_done_callback(self._on_reset_done)
+            try:
+                done, _ = await asyncio.wait({reset_task}, timeout=self.reset_timeout)
+            except BaseException:
+                if not reset_task.done():
+                    self._break("turn-taking reset interrupted before completion")
+                raise
             if not done:
                 self._break(f"turn-taking reset timed out after {self.reset_timeout:.0f} s")
                 c.error = f"TimeoutError: turn-taking reset exceeded {self.reset_timeout:.0f} s"
@@ -211,7 +229,7 @@ class VoiceService:
             c.out.put_nowait({"type": "events", "events": events})
 
     async def _close_stt(self, c: _Conversation) -> None:
-        if c.stt is not None:  # the last piece's commit is waited for briefly (close is idempotent)
+        if c.stt is not None:
             try:
                 await asyncio.wait_for(c.stt.close(), 3.0)
             except Exception:
@@ -220,8 +238,7 @@ class VoiceService:
     def _transcript(self, c: _Conversation, kind: str, turn, text: str, start_ms, end_ms) -> None:
         t0 = c.mic.t0 if c.mic is not None else None
         at = lambda ms: round(t0 + ms / 1000, 3) if t0 is not None and isinstance(ms, (int, float)) else None
-        row = {"t": round(c.live.clock.now(), 3), "kind": kind, "turn": turn, "text": text,
-               "start": at(start_ms), "end": at(end_ms)}
+        row = {"t": round(c.live.clock.now(), 3), "kind": kind, "turn": turn, "text": text, "start": at(start_ms), "end": at(end_ms)}
         c.transcript.append(row)
         c.out.put_nowait({"type": "transcript", **row})
 
@@ -238,7 +255,7 @@ class VoiceService:
                     continue
                 kind = data.get("type")
                 if kind == "played":
-                    live.player.ack(data.get("generation"), data.get("samples"))
+                    live.player.ack(data.get("generation"), data.get("samples"), data.get("intervals"))
                 elif kind == "end":
                     c.user_end = True
                 elif kind == "pace" and isinstance(data.get("preset"), str) and data["preset"] in PACES:
@@ -300,12 +317,10 @@ class VoiceService:
             if c.thread.is_alive():
                 self._break(f"conversation {c.id} did not stop within {self.join_timeout:.0f} s")
         stopped = c.thread is None or not c.thread.is_alive()
+        reset_busy = self._reset_task is not None and not self._reset_task.done()
         await self._close_stt(c)
-        if stopped and self.state != "broken" and self.atd is not None and hasattr(self.atd, "disconnect"):
-            try:
-                await asyncio.to_thread(self.atd.disconnect)
-            except Exception:
-                pass
+        if stopped and not reset_busy and self.state != "broken":
+            await self._disconnect_atd_quietly()
         if c.live is not None or self.state == "broken" or c.start_error:
             try:
                 await asyncio.to_thread(self._save, c, stopped)
@@ -328,6 +343,7 @@ class VoiceService:
         out = self.out_root / c.id
         out.mkdir(parents=True, exist_ok=True)
         live = c.live
+        wjl = lambda name, rows: (out / name).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
         if live is not None and complete:
             until = c.until if c.until is not None else live.clock.now()
             if c.mic is not None and c.mic.t0 is not None:  # every received sample, wherever the turn taking got
@@ -336,13 +352,11 @@ class VoiceService:
                 until = max(until, c.mic.t0 + len(heard) / RATE)
             live.save(out, until)
         else:  # the coordinating thread is stuck (a snapshot of the events), or there was no session
-            events = list(live.events) if live is not None else []
-            (out / "events.jsonl").write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events))
+            wjl("events.jsonl", list(live.events) if live is not None else [])
         if self.atd is not None and live is not None:
-            rows = list(self.atd.ticks)
-            (out / "atd_ticks.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
-        (out / "client.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in list(c.client)))
-        (out / "transcript.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in list(c.transcript)))
+            wjl("atd_ticks.jsonl", list(self.atd.ticks))
+        wjl("client.jsonl", list(c.client))
+        wjl("transcript.jsonl", list(c.transcript))
         meta = {"session": c.id, "started": datetime.fromtimestamp(c.started).isoformat(timespec="seconds"),
                 "ended": datetime.now().isoformat(timespec="seconds"),
                 "reason": live.stopping if live is not None else "reset_failed", "error": c.error,
@@ -361,14 +375,9 @@ class VoiceService:
 
 
 def make_app(service: VoiceService) -> web.Application:
-    async def page(request: web.Request) -> web.FileResponse:
-        return web.FileResponse(PAGE)
-
-    async def info(request: web.Request) -> web.Response:
-        return web.json_response(service.info)
-
-    async def health(request: web.Request) -> web.Response:
-        return web.json_response({"state": service.state, "pid": os.getpid()})
+    async def page(_req: web.Request) -> web.FileResponse: return web.FileResponse(PAGE)
+    async def info(_req: web.Request) -> web.Response: return web.json_response(service.info)
+    async def health(_req: web.Request) -> web.Response: return web.json_response({"state": service.state, "pid": os.getpid()})
 
     async def ws(request: web.Request) -> web.WebSocketResponse:
         why = service.claim()  # before any await
@@ -393,37 +402,40 @@ def make_app(service: VoiceService) -> web.Application:
 
 def real_service(args) -> tuple[VoiceService, list]:
     """Build ``VoiceService`` from CLI args (``--mock`` for local CPU preview, or SGLang ``--engine``)."""
-    from tws.dual.atd import ATDTurnTaking
-    from tws.dual.config import ENGINE, load_dual
-    from tws.dual.demo import silent_speech, warm_up
-    from tws.dual.fish_tts import build_tts
-    from tws.model.mock import MockAdapter
-    from tws.model.remote import RemoteAdapter
+    from tws.dual import atd as atd_mod, config as cfg_mod, demo as demo_mod, fish_tts
+    from tws.model import mock as mock_mod, remote as remote_mod
 
     closables: list = []
-    if args.mock:
-        atd, adapter = None, MockAdapter()
-        config = load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
-        speech = silent_speech(0.05)
-        model_name, speech_name = "mock", "silent"
-    else:
-        if not args.engine:
-            raise SystemExit("Pass --engine URL (or --mock for a local CPU demo without a model server).")
-        atd = ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
-        adapter = RemoteAdapter.connect(args.engine, args.checkpoint, max_new_tokens=max(2048, args.max_think + 1))
-        config = load_dual(max_think_tokens=args.max_think, **ENGINE)
-        speech = build_tts(args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text,
-                           args.tts_key_env, args.fish_key_file)
-        closables.extend(x for x in (atd, speech, adapter) if x is not None)
-        try:
-            warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
+    try:
+        if args.mock:
+            atd, adapter = None, mock_mod.MockAdapter()
+            config = cfg_mod.load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
+            speech, model_name, speech_name = demo_mod.silent_speech(0.05), "mock", "silent"
+        else:
+            if not args.engine:
+                raise SystemExit("Pass --engine URL (or --mock for a local CPU demo without a model server).")
+            atd = atd_mod.ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
+            if atd is not None:
+                closables.append(atd)
+            adapter = remote_mod.RemoteAdapter.connect(args.engine, args.checkpoint, max_new_tokens=max(2048, args.max_think + 1))
+            closables.append(adapter)
+            config = cfg_mod.load_dual(max_think_tokens=args.max_think, **cfg_mod.ENGINE)
+            speech = fish_tts.build_tts(args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text,
+                                        args.tts_key_env, args.fish_key_file)
+            closables.append(speech)
+            demo_mod.warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
             if atd is not None:
                 atd.wait_ready()
-        except BaseException:
-            for obj in closables:
-                getattr(obj, "close", lambda: None)()
-            raise
-        model_name, speech_name = Path(args.checkpoint.rstrip("/")).name, speech.name
+            model_name, speech_name = Path(args.checkpoint.rstrip("/")).name, speech.name
+        info = {"model": model_name, "speech": speech_name,
+                "turn_taking": "Realtime1-Mini-ATD" if atd is not None else "Energy VAD",
+                "transcript": "Fish 实时转写" if args.stt else "关闭",
+                "opening": config.opening, "think_mode": config.think_mode}
+        stt = (lambda on_text: FishStt(args.fish_key_file, on_text, key_env=args.tts_key_env)) if args.stt else None
+    except BaseException:
+        for obj in reversed(closables):
+            getattr(obj, "close", lambda: None)()
+        raise
 
     def new_session(clock: Clock, player_factory) -> LiveSession:
         live = LiveSession(adapter, config, speech, clock, turntaking=atd,
@@ -432,11 +444,6 @@ def real_service(args) -> tuple[VoiceService, list]:
             atd.answering = live.replying
         return live
 
-    info = {"model": model_name, "speech": speech_name,
-            "turn_taking": "Realtime1-Mini-ATD" if atd is not None else "Energy VAD",
-            "transcript": "Fish 实时转写" if args.stt else "关闭",
-            "opening": config.opening, "think_mode": config.think_mode}
-    stt = (lambda on_text: FishStt(args.fish_key_file, on_text, key_env=args.tts_key_env)) if args.stt else None
     return VoiceService(new_session, atd, args.out_root, info, stt_factory=stt), closables
 
 
@@ -460,29 +467,24 @@ async def serve_forever(service: VoiceService, host: str, port: int) -> None:
 
 def main() -> None:
     from tws.dual.atd import DEFAULT_ATD_URL
-
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--engine", default="", help="SGLang-compatible server URL exposing /generate")
-    p.add_argument("--mock", action="store_true", help="run locally on CPU with MockAdapter and silent audio")
-    p.add_argument("--checkpoint", default=os.environ.get("TWS_MODEL", "fishaudio/realtime1-mini-thinker"))
-    p.add_argument("--turn-taking", choices=["atd", "vad"], default="atd")
-    p.add_argument("--atd-url", default=os.environ.get("ATD_URL", DEFAULT_ATD_URL))
-    p.add_argument("--max-think", type=int, default=8192)
-    p.add_argument("--tts", choices=["server", "fish"], default="server")
+    for flag, kw in [("--engine", {"default": ""}), ("--mock", {"action": "store_true"}),
+                     ("--checkpoint", {"default": os.environ.get("TWS_MODEL", "fishaudio/realtime1-mini-thinker")}),
+                     ("--turn-taking", {"choices": ["atd", "vad"], "default": "atd"}),
+                     ("--atd-url", {"default": os.environ.get("ATD_URL", DEFAULT_ATD_URL)}),
+                     ("--max-think", {"type": int, "default": 8192}), ("--tts-key-env", {"default": "FISH_API_KEY"}),
+                     ("--tts", {"choices": ["server", "fish"], "default": "server"}), ("--stt", {"action": "store_true"}),
+                     ("--no-record", {"dest": "record", "action": "store_false"}), ("--out-root", {"default": OUT_ROOT}),
+                     ("--host", {"default": "127.0.0.1"}), ("--port", {"type": int, "default": 8765})]:
+        p.add_argument(flag, **kw)
     for flag in ("--tts-url", "--tts-model", "--fish-key-file", "--voice", "--voice-text"):
         p.add_argument(flag, default="")
-    p.add_argument("--tts-key-env", default="FISH_API_KEY")
-    p.add_argument("--stt", action="store_true", help="enable live user STT transcript via Fish Audio ASR")
-    p.add_argument("--no-record", dest="record", action="store_false", help="skip recording audio to disk")
-    p.add_argument("--out-root", default=OUT_ROOT)
-    p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--port", type=int, default=8765)
     args = p.parse_args()
     service, closables = real_service(args)
     try:
         asyncio.run(serve_forever(service, args.host, args.port))
     finally:
-        for obj in closables:
+        for obj in reversed(closables):
             getattr(obj, "close", lambda: None)()
 
 

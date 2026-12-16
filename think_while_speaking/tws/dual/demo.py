@@ -84,22 +84,23 @@ def run_wav(adapter, config, speech, audio: np.ndarray, out: Path, atd: ATDTurnT
                           and live.player.consumed.get(live.active, 0.0) >= barge_after),
         )
         mic.pending.append(barge_clip)
-        # Drop an unreachable barge-in clip if a committed turn finishes before reaching barge_after.
+        # Drop an unreachable barge-in clip if a committed (non-draft) turn finishes before barge_after.
         orig_end = live._maybe_finish
         orig_term = live._end
 
-        def _drop_unreachable() -> None:
-            if any(s in ("done", "failed") for s in live.status.values()):
-                mic.pending[:] = [c for c in mic.pending if c is not barge_clip]
+        def _drop_barge() -> None:
+            mic.pending[:] = [c for c in mic.pending if c is not barge_clip]
 
         def _watch_finish() -> None:
             orig_end()
-            _drop_unreachable()
+            if any(s == "done" for s in live.status.values()):
+                _drop_barge()
 
         def _watch_end(g: int, status: str) -> None:
+            was_draft = g == live.draft
             orig_term(g, status)
-            if status != "withdrawn":
-                _drop_unreachable()
+            if not was_draft and status in ("done", "failed", "cancelled"):
+                _drop_barge()
 
         live._maybe_finish = _watch_finish
         live._end = _watch_end
@@ -142,33 +143,34 @@ def main() -> None:
     else:
         raise SystemExit("Pass --wav PATH (or --mock for a synthetic CPU demo).")
     barge = load_audio(args.barge_wav).numpy() if args.barge_wav else None
-    if args.mock:
-        from tws.model.mock import MockAdapter
-        atd, adapter = None, MockAdapter()
-        config = load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
-        speech = silent_speech(0.02)
-    else:
-        if not args.engine:
-            raise SystemExit("Pass --engine URL (or --mock for a local CPU demo without a model server).")
-        atd = ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
-        adapter = RemoteAdapter.connect(args.engine, args.checkpoint, max_new_tokens=max(2048, args.max_think + 1))
-        config = load_dual(max_think_tokens=args.max_think, **ENGINE)
-        speech = silent_speech() if args.tts == "silent" else build_tts(
-            args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text, args.tts_key_env, args.fish_key_file
-        )
-
+    closables: list = []
     try:
+        if args.mock:
+            from tws.model.mock import MockAdapter
+            atd, adapter = None, MockAdapter()
+            config = load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
+            speech = silent_speech(0.02)
+        else:
+            if not args.engine:
+                raise SystemExit("Pass --engine URL (or --mock for a local CPU demo without a model server).")
+            atd = ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
+            if atd is not None:
+                closables.append(atd)
+            adapter = RemoteAdapter.connect(args.engine, args.checkpoint, max_new_tokens=max(2048, args.max_think + 1))
+            closables.append(adapter)
+            config = load_dual(max_think_tokens=args.max_think, **ENGINE)
+            speech = silent_speech() if args.tts == "silent" else build_tts(
+                args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text, args.tts_key_env, args.fish_key_file
+            )
+            if hasattr(speech, "close"):
+                closables.append(speech)
         warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
         if atd is not None:
             atd.wait_ready()
         summary = run_wav(adapter, config, speech, audio, Path(args.out), atd=atd, barge_audio=barge)
     finally:
-        if atd is not None:
-            atd.close()
-        if hasattr(speech, "close"):
-            speech.close()
-        if hasattr(adapter, "close"):
-            adapter.close()
+        for obj in reversed(closables):
+            getattr(obj, "close", lambda: None)()
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 

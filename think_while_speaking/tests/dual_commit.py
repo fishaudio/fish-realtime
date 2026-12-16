@@ -260,6 +260,11 @@ def check_spoken_v2_edges() -> dict:
     long_body = "|A|B|\n|---|---|\n|" + "x" * 200 + "|Y|\n"
     assert run_both(long_body) == "A, B, " + "x" * 200 + ", Y, "
     run_both("|" + "a" * 260 + "|B|\n|---|---|\n")  # chunk-invariance beyond header cap
+    indented = "Intro\n  |" + "x" * 253 + "|\n|---|\n|z|"
+    s_a, s_b = SpokenText(48, spoken_v2=True), SpokenText(48, spoken_v2=True)
+    w_ind = s_a.push(indented) + s_a.finish(drop_unclosed_double=True)
+    sp_ind = s_b.push("Intro\n") + s_b.push("  |" + "x" * 253 + "|\n|---|\n|z|") + s_b.finish(drop_unclosed_double=True)
+    assert w_ind == sp_ind == "Intro, " + "x" * 253 + ", z", (w_ind, sp_ind)
     assert run_both(":--- | ---:\nHello.") == "Hello."
     assert run_both("***abc***.", hold=2) == "abc."
     assert run_both("**abc**.", hold=2) == "abc."

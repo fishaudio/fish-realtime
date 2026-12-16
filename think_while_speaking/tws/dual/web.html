@@ -234,18 +234,22 @@ registerProcessor("capture", Capture);`;
 // (underrun zeros are not counted) and reports the generations that moved every 100 ms, at segment changes
 // and when it runs dry.
 const PLAYER = `class Player extends AudioWorkletProcessor {
-  constructor() { super(); this.q = []; this.rendered = {}; this.changed = {}; this.since = 0; this.seg = null; this.dirty = false;
+  constructor() { super(); this.q = []; this.rendered = {}; this.changed = {}; this.ivs = {}; this.since = 0; this.seg = null; this.dirty = false;
     this.port.onmessage = (e) => { const m = e.data;
       if (m.type === "pcm") this.q.push(m);
-      else if (m.type === "cancel") this.q = this.q.filter((p) => p.g !== m.g);
+      else if (m.type === "cancel") { this.report(); this.q = this.q.filter((p) => p.g !== m.g); }
       else if (m.type === "clear") this.q = []; }; }
-  report() { if (this.dirty) { this.port.postMessage({ rendered: this.changed }); this.changed = {}; this.dirty = false; this.since = 0; } }
+  report() { if (this.dirty) { this.port.postMessage({ rendered: this.changed, intervals: this.ivs }); this.changed = {}; this.ivs = {}; this.dirty = false; this.since = 0; } }
   process(inputs, outputs) {
     const out = outputs[0][0]; let i = 0;
     while (i < out.length && this.q.length) {
       const p = this.q[0];
       if (p.pos === undefined) { p.pos = 0; if (this.seg !== p.g + ":" + p.s) { this.report(); this.seg = p.g + ":" + p.s; } }
       const n = Math.min(out.length - i, p.data.length - p.pos);
+      const t0 = currentTime + i / sampleRate, t1 = t0 + n / sampleRate;
+      const gIvs = (this.ivs[p.g] ||= []);
+      if (gIvs.length && t0 <= gIvs[gIvs.length - 1][1] + 0.002) gIvs[gIvs.length - 1][1] = t1;
+      else gIvs.push([t0, t1]);
       out.set(p.data.subarray(p.pos, p.pos + n), i); i += n; p.pos += n;
       this.rendered[p.g] = (this.rendered[p.g] || 0) + n; this.changed[p.g] = this.rendered[p.g]; this.dirty = true;
       if (p.pos >= p.data.length) { this.q.shift(); if (!this.q.length) this.report(); }
@@ -267,6 +271,7 @@ let rendered = {};  // generation -> samples rendered locally
 let users = {};     // STT turn -> {bubble, body}
 let conv = null;    // this conversation's container in the chat
 let off = null;     // local seconds minus session seconds (the smallest seen: clock offset + least delay)
+let audioOff = null; // local seconds (performance.now()/1000) minus AudioContext.currentTime
 let sttOk = true;   // the live transcript works (else a user bubble says how long you spoke)
 let pace = "240/320", paceNow = "240/320";  // chosen on the page / confirmed by the service (from the next turn)
 let latest = null;  // generation shown in the metric strip and the opener timeline
@@ -380,14 +385,18 @@ function stats(g) {
   t.stats.append(parts.join(" · "));
   if (t.status !== "withdrawn") show(g);
 }
+function playSpans(t, nowS) {
+  if (t.playHw.length && audioOff !== null && off !== null) {
+    const shift = audioOff - off;
+    return t.playHw.map(([a, b]) => [a + shift, b + shift]);
+  }
+  return t.playIntervals.length ? t.playIntervals : Object.values(t.plays).map((p) => [p.s, p.e ?? nowS]);
+}
 function overlap(t) {  // seconds of actual playback while F was still thinking (contiguous rendered intervals)
   if (!t.think || t.fs == null) return 0;
   const nowS = sessionNow(), fe = t.fe ?? nowS;
-  const src = t.playIntervals.length
-    ? t.playIntervals
-    : Object.values(t.plays).map((p) => [p.s, p.e ?? nowS]);
   const ivs = [];
-  for (const [ps, pe] of src) {
+  for (const [ps, pe] of playSpans(t, nowS)) {
     const a = Math.max(ps, t.fs), b = Math.min(pe, fe);
     if (b > a) ivs.push([a, b]);
   }
@@ -477,7 +486,7 @@ const handlers = {
     }
     turns[g] = { bubble, body, stats: st, draftTag, fallback, segs: {}, status: null, draft: e.draft, t: e.t,
                  think: e.think, m: {}, pace: paceNow, fs: null, fe: null, fDone: !e.think, calls: [], plays: {},
-                 playIntervals: [], flash: 0 };
+                 playHw: [], playIntervals: [], flash: 0 };
     for (const [box, cls] of [[$("think"), "turnhead"], [$("speak"), "turnhead"]])
       keep(box, () => box.append(el("div", cls, `第 ${g} 轮${box.id === "think" && !e.think ? " · 本轮不思考" : ""}`)));
     const span = el("span");
@@ -593,9 +602,10 @@ function drawOpener() {  // the latest turn from its start: F thinking, A calls,
   const L = 64, X = (s) => L + ((s - t0) / span) * (w - L - 8), ROW = { F: 18, A: 54, P: 90 };
   c.strokeStyle = COLORS.line;
   for (let k = 0; k <= span; k++) { const x = Math.round(X(t0 + k)) + 0.5; c.beginPath(); c.moveTo(x, 4); c.lineTo(x, 106); c.stroke(); }
+  const spans = playSpans(t, nowS);
   if (t.think && t.fs != null)  // overlap shading
-    for (const p of Object.values(t.plays)) {
-      const a = Math.max(p.s, t.fs), b = Math.min(p.e ?? nowS, fe ?? t.fs);
+    for (const [ps, pe] of spans) {
+      const a = Math.max(ps, t.fs), b = Math.min(pe, fe ?? t.fs);
       if (b > a) { c.fillStyle = "rgba(211,240,138,.18)"; c.fillRect(X(a), 4, X(b) - X(a), 102); }
     }
   c.fillStyle = COLORS.muted;
@@ -612,7 +622,7 @@ function drawOpener() {  // the latest turn from its start: F thinking, A calls,
     if (call.kind === "think") { c.fillStyle = COLORS.muted; c.fillText(`F ${call.f}`, x0, ROW.A - 15); }
   }
   c.fillStyle = COLORS.teal;
-  for (const p of Object.values(t.plays)) c.fillRect(X(p.s), ROW.P - 7, Math.max(2, X(p.e ?? nowS) - X(p.s) - 2), 14);
+  for (const [ps, pe] of spans) c.fillRect(X(ps), ROW.P - 7, Math.max(2, X(pe) - X(ps) - 2), 14);
   c.fillStyle = COLORS.muted; c.font = "11px system-ui, sans-serif"; c.textBaseline = "alphabetic";
   for (let k = 0; k <= span; k += span > 10 ? 2 : 1) c.fillText(k ? `${k} s` : "判停", X(t0 + k) - (k ? 8 : 10), h - 4);
 }
@@ -751,7 +761,7 @@ async function start() {
   if (cur) return;
   const sess = cur = { ready: false, pings: {}, pingId: 0, rtt: null };
   const mine = () => cur === sess;
-  turns = {}; ranges = {}; rendered = {}; users = {}; off = null; sttOk = true;
+  turns = {}; ranges = {}; rendered = {}; users = {}; off = null; audioOff = null; sttOk = true;
   for (const a of Object.values(lanes)) a.length = 0;  // the dashboard shows only this conversation
   for (const id of ["listen", "think", "speak"]) $(id).textContent = "";
   for (const id of ["m-think", "m-answer", "m-audio", "m-play", "m-turn", "rtt", "hearing"]) $(id).textContent = "–";
@@ -790,17 +800,28 @@ async function start() {
     };
     player.port.onmessage = (e) => {
       if (!mine()) return;
+      const allIvs = e.data.intervals || {};
       for (const [g, n] of Object.entries(e.data.rendered)) {
         const prev = rendered[g] || 0;
         rendered[g] = n;
+        const hwIvs = allIvs[g] || [];
         const t = turns[Number(g)];
         if (n > prev && t) {
-          const endS = sessionNow(), startS = Math.max(t.t, endS - (n - prev) / RATE);
-          const ivs = t.playIntervals;
-          if (ivs.length && startS <= ivs[ivs.length - 1][1] + 0.05) ivs[ivs.length - 1][1] = Math.max(ivs[ivs.length - 1][1], endS);
-          else ivs.push([startS, endS]);
+          if (hwIvs.length) {
+            if (audioOff === null)
+              audioOff = typeof ctx.currentTime === "number" ? now() - ctx.currentTime : now() - hwIvs[hwIvs.length - 1][1];
+            const hw = t.playHw;
+            for (const [a, b] of hwIvs) {
+              if (hw.length && a <= hw[hw.length - 1][1] + 0.005) hw[hw.length - 1][1] = Math.max(hw[hw.length - 1][1], b);
+              else hw.push([a, b]);
+            }
+          } else {
+            const ivs = t.playIntervals, endS = sessionNow(), startS = Math.max(t.t, endS - (n - prev) / RATE);
+            if (ivs.length && startS <= ivs[ivs.length - 1][1] + 0.05) ivs[ivs.length - 1][1] = Math.max(ivs[ivs.length - 1][1], endS);
+            else ivs.push([startS, endS]);
+          }
         }
-        send(sess, { type: "played", generation: Number(g), samples: n });
+        send(sess, { type: "played", generation: Number(g), samples: n, intervals: hwIvs });
         paint(Number(g));
       }
     };

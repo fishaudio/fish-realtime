@@ -57,29 +57,45 @@ class _AudioStream(Iterator[np.ndarray]):
         self._q: queue.Queue = queue.Queue()
         self._aborted = False
         self._closed = False
+        self._done_pushed = False
+        self._lock = threading.Lock()
         self._task: asyncio.Task | None = None
-        if tts._closed or not tts._loop.is_running():
-            self._q.put((_DONE, RuntimeError("TTS client is closed")))
-        else:
-            asyncio.run_coroutine_threadsafe(self._start(text), tts._loop)
+        if not tts._register_stream(self, self._start(text)):
+            self._finish(RuntimeError("TTS client is closed"))
+
+    def _finish(self, err: BaseException | None = None) -> None:
+        with self._lock:
+            if self._done_pushed:
+                return
+            self._done_pushed = True
+        self._tts._unregister_stream(self)
+        self._q.put((_DONE, None if self._aborted else err))
 
     async def _start(self, text: str) -> None:
-        if self._aborted:
-            self._q.put((_DONE, None))
+        if self._aborted or self._tts._closed:
+            self._finish(None if self._aborted else RuntimeError("TTS client is closed"))
             return
         self._task = asyncio.create_task(self._run(text))
+        self._task.add_done_callback(self._on_task_done)
+
+    def _on_task_done(self, task: asyncio.Task) -> None:
+        if task.cancelled():
+            self._finish(None if self._aborted else RuntimeError("TTS client is closed"))
+        else:
+            self._finish(task.exception())
 
     async def _run(self, text: str) -> None:
         err: BaseException | None = None
         try:
             await self._tts._stream_with_retry(text, self._emit)
         except asyncio.CancelledError:
-            pass
+            if not self._aborted:
+                err = RuntimeError("TTS client is closed")
         except Exception as exc:  # noqa: BLE001
             if not self._aborted:
                 err = exc
         finally:
-            self._q.put((_DONE, err))
+            self._finish(err)
 
     def _emit(self, pcm: np.ndarray) -> None:
         if not self._aborted and len(pcm):
@@ -90,9 +106,8 @@ class _AudioStream(Iterator[np.ndarray]):
         if self._aborted:
             return
         self._aborted = True
-        self._q.put((_DONE, None))
-        if not self._tts._closed and self._tts._loop.is_running():
-            asyncio.run_coroutine_threadsafe(self._cancel_task(), self._tts._loop)
+        self._finish(None)
+        self._tts._schedule(self._cancel_task())
 
     async def _cancel_task(self) -> None:
         if self._task is not None and not self._task.done():
@@ -128,6 +143,8 @@ class _BaseTTS:
         self.timeout = aiohttp.ClientTimeout(total=timeout, sock_connect=connect_timeout, sock_read=read_timeout)
         self.retries = max(1, retries)
         self._closed = False
+        self._lock = threading.Lock()
+        self._active_streams: set[_AudioStream] = set()
         self._http: aiohttp.ClientSession | None = None
         self._loop = asyncio.new_event_loop()
         ready = threading.Event()
@@ -135,6 +152,27 @@ class _BaseTTS:
         self._thread = threading.Thread(target=self._loop.run_forever, name="tts-http", daemon=True)
         self._thread.start()
         ready.wait(timeout=5.0)
+
+    def _register_stream(self, stream: _AudioStream, coro) -> bool:
+        with self._lock:
+            if self._closed or not self._loop.is_running():
+                coro.close()
+                return False
+            self._active_streams.add(stream)
+            asyncio.run_coroutine_threadsafe(coro, self._loop)
+            return True
+
+    def _unregister_stream(self, stream: _AudioStream) -> None:
+        with self._lock:
+            self._active_streams.discard(stream)
+
+    def _schedule(self, coro) -> bool:
+        with self._lock:
+            if not self._closed and self._loop.is_running():
+                asyncio.run_coroutine_threadsafe(coro, self._loop)
+                return True
+        coro.close()
+        return False
 
     def _body(self, text: str) -> dict:
         raise NotImplementedError
@@ -204,6 +242,10 @@ class _BaseTTS:
     __call__ = stream
 
     async def _shutdown_async(self) -> None:
+        with self._lock:
+            active = list(self._active_streams)
+        for stream in active:
+            stream._finish(RuntimeError("TTS client is closed"))
         current = asyncio.current_task()
         pending = [t for t in asyncio.all_tasks(self._loop) if t is not current and not t.done()]
         for t in pending:
@@ -215,9 +257,13 @@ class _BaseTTS:
         self._http = None
 
     def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            active = list(self._active_streams)
+        for stream in active:
+            stream._finish(RuntimeError("TTS client is closed"))
         if self._loop.is_running():
             fut = asyncio.run_coroutine_threadsafe(self._shutdown_async(), self._loop)
             try:

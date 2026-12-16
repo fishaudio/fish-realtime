@@ -226,12 +226,13 @@ class SpokenText:
                         self.in_table = False
                     elif TABLE_ROW_START_RE.match(rem):
                         # Candidate header row before separator: require a following TABLE_SEP_RE line.
+                        # Measure length after stripping leading indent so chunk splits after "\n" match whole pushes.
                         if nl == -1:
-                            if not final and len(rem) <= TABLE_HEADER_MAX:
+                            if not final and len(rem.lstrip(" \t")) <= TABLE_HEADER_MAX:
                                 break
                         else:
                             line_seg = s[i:nl]
-                            if len(line_seg) <= TABLE_HEADER_MAX and TABLE_ROW_RE.match(line_seg):
+                            if len(line_seg.lstrip(" \t")) <= TABLE_HEADER_MAX and TABLE_ROW_RE.match(line_seg):
                                 after = s[nl + 1:]
                                 nl2 = s.find("\n", nl + 1)
                                 if nl2 == -1 and not final and (not after or TABLE_SEP_PREFIX_RE.match(after)):

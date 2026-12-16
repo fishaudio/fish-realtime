@@ -372,19 +372,48 @@ def check_cumulative_and_stalled_abort() -> dict:
         imm = time.monotonic() - t1
         assert imm < 0.5, f"immediate abort waited {imm:.2f}s"
 
-        # Closing adapter with an active stream drains /abort_request to the server
+        # Closing adapter while choose() is blocked raises "adapter closed" (not silent im_end) and drains abort
         before_aborts = len(stalled.aborted)
         sess3 = adapter2.new_session()
         sess3.feed_text("hi")
-        sess3.pump(0.0)
-        time.sleep(0.05)
+        choose_err: list[BaseException] = []
+        th = threading.Thread(target=lambda: _capture(lambda: sess3.choose(0.0), choose_err), daemon=True)
+        th.start()
+        time.sleep(0.08)
         adapter2.close()
+        th.join(timeout=3.0)
+        assert not th.is_alive() and choose_err and "adapter closed" in str(choose_err[0]), choose_err
         assert len(stalled.aborted) > before_aborts, "adapter.close() did not drain backend abort"
+
+        # Transport read timeout on non-terminal stream still sends /abort_request to backend
+        adapter_to = RemoteAdapter(stalled.url, TapeThinker(TAPE), timeout=0.2)
+        try:
+            before_to = len(stalled.aborted)
+            sess4 = adapter_to.new_session()
+            sess4.feed_text("hi")
+            try:
+                sess4.choose(0.0)
+                raise AssertionError("expected read timeout")
+            except RuntimeError as exc:
+                assert "Timeout" in str(exc) or "failed" in str(exc), exc
+            deadline = time.monotonic() + 2.0
+            while len(stalled.aborted) <= before_to and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert len(stalled.aborted) > before_to, "transport read timeout did not abort backend request"
+        finally:
+            adapter_to.close()
     finally:
         stalled._release_stall.set()
         adapter2.close()
         stalled.close()
     return {"cumulative": "ok", "stalled_abort_s": round(elapsed, 3), "immediate_abort_s": round(imm, 3)}
+
+
+def _capture(fn, out: list) -> None:
+    try:
+        fn()
+    except BaseException as exc:
+        out.append(exc)
 
 
 def main() -> None:

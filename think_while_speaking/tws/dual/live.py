@@ -111,7 +111,12 @@ class LiveSession:
         self.draft_user: Turn | None = None  # the draft's user turn in the history
         self.held: dict[int, list[tuple[int, np.ndarray | None]]] = defaultdict(list)  # draft pieces / ends
         self.streaming: dict[tuple[int, int], list[float]] = {}  # (generation, segment) -> span so far
-        self.engine = DualEngine(adapter, config, self, self.log, generator)
+        try:
+            self.engine = DualEngine(adapter, config, self, self.log, generator)
+        except BaseException:
+            self.speech.close()
+            self.speech.join(timeout=2.0)
+            raise
 
     def log(self, event: str, **fields) -> None:
         self.events.append({"t": round(self.clock.now(), 3), "event": event, **fields})

@@ -22,12 +22,7 @@ stream cancels its socket read immediately and adapter shutdown drains in-flight
 
 from __future__ import annotations
 
-import asyncio
-import base64
-import json
-import threading
-import time
-import uuid
+import asyncio, base64, json, threading, time, uuid
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -38,8 +33,7 @@ from tws.model.adapter import AudioStream, ModelAdapter, Piece, SpecialTokens, T
 from tws.model.audio import HOP, SAMPLE_RATE, CausalLogMel, get_feat_extract_output_lengths
 
 
-def audio_ids(frames: int) -> int:
-    return int(get_feat_extract_output_lengths(frames))
+def audio_ids(frames: int) -> int: return int(get_feat_extract_output_lengths(frames))
 
 
 def extract_delta(existing: Sequence[int], out: Sequence[int], completion_tokens: int | None) -> list[int]:
@@ -53,10 +47,7 @@ def extract_delta(existing: Sequence[int], out: Sequence[int], completion_tokens
         return list(out)
     if n_out == completion_tokens and n_out >= n_have and list(out[:n_have]) == list(existing):
         return list(out[n_have:])
-    raise RuntimeError(
-        f"engine stream output_ids mismatch: len(output_ids)={n_out}, have={n_have}, "
-        f"completion_tokens={completion_tokens}"
-    )
+    raise RuntimeError(f"engine stream output_ids mismatch: len(output_ids)={n_out}, have={n_have}, completion_tokens={completion_tokens}")
 
 
 class CheckpointText:
@@ -64,12 +55,10 @@ class CheckpointText:
 
     def __init__(self, checkpoint: str) -> None:
         from transformers import AutoTokenizer
-
         self.tokenizer = AutoTokenizer.from_pretrained(checkpoint)
         cfg_path = Path(checkpoint) / "config.json"
         if not cfg_path.is_file():
             from huggingface_hub import hf_hub_download
-
             cfg_path = Path(hf_hub_download(checkpoint, "config.json"))
         config = json.loads(cfg_path.read_text())
         text = config.get("text_config", config)
@@ -79,11 +68,8 @@ class CheckpointText:
                                      ids("<|audio_start|>"), ids("<|audio_pad|>"), ids("<|audio_end|>"))
         self.unused_ids = range(len(self.tokenizer), self.vocab_size)
 
-    def tokenize(self, text: str) -> list[int]:
-        return self.tokenizer.encode(text, add_special_tokens=False)
-
-    def detokenize(self, ids: Sequence[int]) -> str:
-        return self.tokenizer.decode(list(ids), skip_special_tokens=False)
+    def tokenize(self, text: str) -> list[int]: return self.tokenizer.encode(text, add_special_tokens=False)
+    def detokenize(self, ids: Sequence[int]) -> str: return self.tokenizer.decode(list(ids), skip_special_tokens=False)
 
 
 class MelStream(AudioStream):
@@ -91,18 +77,11 @@ class MelStream(AudioStream):
 
     sample_rate = SAMPLE_RATE
 
-    def __init__(self) -> None:
-        self.mel = CausalLogMel()
-
+    def __init__(self) -> None: self.mel = CausalLogMel()
     @property
-    def patches_per_second(self) -> float:
-        return SAMPLE_RATE / HOP  # mel frames, not patches
-
-    def push(self, waveform: torch.Tensor) -> torch.Tensor:
-        return self.mel.push(waveform).T.contiguous()
-
-    def flush(self) -> torch.Tensor:
-        return self.mel.flush().T.contiguous()
+    def patches_per_second(self) -> float: return SAMPLE_RATE / HOP  # mel frames, not patches
+    def push(self, waveform: torch.Tensor) -> torch.Tensor: return self.mel.push(waveform).T.contiguous()
+    def flush(self) -> torch.Tensor: return self.mel.flush().T.contiguous()
 
 
 class Stream:
@@ -113,6 +92,7 @@ class Stream:
         self.adapter, self.rid = adapter, f"tws-{uuid.uuid4().hex}"
         self.ids: list[int] = []
         self.finished = False
+        self._backend_done = False  # True only after clean engine terminal frame ([DONE] / finish_reason)
         self.ended_at: float | None = None
         self.length_cut = False
         self.error: str | None = None
@@ -130,28 +110,36 @@ class Stream:
                 {"shape": list(f.shape), "dtype": "float32",
                  "data": base64.b64encode(f.float().contiguous().numpy().tobytes()).decode()} for f in audio]
         adapter.streams_started += 1
-        if not adapter._schedule(self._start(payload)):
+        if not adapter._register_stream(self, self._start(payload)):
             self._mark_finished(error="adapter closed")
 
     def _mark_finished(self, error: str | None = None) -> None:
         with self.cond:
-            if error and not self.aborted and self.error is None:
+            if error and self.error is None and not self.aborted:
                 self.error = error
             if not self.finished:
                 self.finished, self.ended_at = True, time.monotonic()
             self.cond.notify_all()
+        self.adapter._unregister_stream(self)
         self._done_ev.set()
+
+    def _fire_abort_rpc(self) -> None:
+        if not self._backend_done and not self._abort_sent:
+            self._abort_sent = True
+            t = asyncio.create_task(self._post_abort())
+            self.adapter._abort_tasks.add(t)
+            t.add_done_callback(self.adapter._abort_tasks.discard)
 
     async def _start(self, payload: dict) -> None:
         if self.aborted:
+            self._backend_done = True
             self._mark_finished()
             return
-        self.adapter._active_streams.add(self)
         self._task = asyncio.create_task(self._read(payload))
         self._task.add_done_callback(self._on_task_done)
 
     def _on_task_done(self, task: asyncio.Task) -> None:
-        self.adapter._active_streams.discard(self)
+        self.adapter._unregister_stream(self)
         err = None
         if task.cancelled():
             if not self.aborted:
@@ -170,8 +158,8 @@ class Stream:
             timeout = aiohttp.ClientTimeout(total=None, sock_connect=10.0, sock_read=self.adapter.timeout)
             async with http.post(self.adapter.url + "/generate", json=payload, timeout=timeout) as r:
                 if r.status != 200:
-                    body = (await r.text())[:300]
-                    raise RuntimeError(f"HTTP {r.status}: {body}")
+                    self._backend_done = True  # request was rejected, nothing running on server
+                    raise RuntimeError(f"HTTP {r.status}: {(await r.text())[:300]}")
                 buf = b""
                 async for chunk in r.content.iter_any():
                     if self.aborted:
@@ -182,24 +170,33 @@ class Stream:
                         self._handle_line(raw_line.rstrip(b"\r"))
                 if buf and not self.aborted:
                     self._handle_line(buf.rstrip(b"\r"))
+                if not self.aborted:
+                    self._backend_done = True
         except asyncio.CancelledError:
             if not self.aborted:
                 self._mark_finished(error="adapter closed")
             raise
         except Exception as e:
             if not self.aborted:
+                self._fire_abort_rpc()  # transport/protocol error: backend generation may still be active
                 self._mark_finished(error=f"{type(e).__name__}: {e}")
         finally:
             self._mark_finished()
 
     def _handle_line(self, line: bytes) -> None:
-        if not line.startswith(b"data: ") or line == b"data: [DONE]":
+        if line == b"data: [DONE]":
+            self._backend_done = True
+            return
+        if not line.startswith(b"data: "):
             return
         d = json.loads(line[6:])
         if "error" in d:
+            self._backend_done = True
             raise RuntimeError(str(d["error"])[:500])
         meta = d.get("meta_info") or {}
         finish = meta.get("finish_reason") or {}
+        if finish.get("type"):
+            self._backend_done = True
         if finish.get("type") == "abort" and not self.aborted:
             raise RuntimeError(f"engine aborted the request: {str(finish)[:500]}")
         out = d.get("output_ids") or []
@@ -222,12 +219,12 @@ class Stream:
             return self.ids[i] if i < len(self.ids) else None
 
     def abort(self, join_timeout: float = 0.0) -> None:
-        """Cancel the local stream immediately and ask the engine to abort ``rid`` if unfinished."""
+        """Cancel the local stream immediately and ask the engine to abort ``rid`` if still active."""
         need_abort = False
         with self.cond:
             if not self.aborted:
                 self.aborted = True
-                need_abort = not self.finished
+                need_abort = not self._backend_done
                 self.cond.notify_all()
         if need_abort:
             if not self.adapter._schedule(self._abort_async()):
@@ -236,16 +233,11 @@ class Stream:
             self._done_ev.wait(timeout=join_timeout)
 
     async def _abort_async(self) -> None:
-        was_finished = self.finished
         if self._task is not None and not self._task.done():
             self._task.cancel()
         else:
             self._mark_finished()
-        if not was_finished and not self._abort_sent:
-            self._abort_sent = True
-            t = asyncio.create_task(self._post_abort())
-            self.adapter._abort_tasks.add(t)
-            t.add_done_callback(self.adapter._abort_tasks.discard)
+        self._fire_abort_rpc()
 
     async def _post_abort(self) -> None:
         try:
@@ -367,18 +359,13 @@ class RemoteSession:
             self.stream.abort(join_timeout=2.0)
             self.stream = None
 
-    def fork(self) -> "RemoteSession":
-        return RemoteSession(self.adapter, self.ids, self.audio)
-
-    def snapshot(self) -> "RemoteSession":
-        return self.fork()
+    def fork(self) -> "RemoteSession": return RemoteSession(self.adapter, self.ids, self.audio)
+    def snapshot(self) -> "RemoteSession": return self.fork()
+    def clone(self) -> "RemoteSession": return self.fork()
 
     def restore(self, snap: "RemoteSession") -> None:
         self._invalidate()
         self.ids, self.audio = list(snap.ids), list(snap.audio)
-
-    def clone(self) -> "RemoteSession":
-        return self.fork()
 
 
 class RemoteAdapter(ModelAdapter):
@@ -396,6 +383,7 @@ class RemoteAdapter(ModelAdapter):
         self.unused_ids = getattr(text, "unused_ids", ())
         self.streams_started = self.restarts = 0
         self._closed = False
+        self._lock = threading.Lock()
         self._http: aiohttp.ClientSession | None = None
         self._active_streams: set[Stream] = set()
         self._abort_tasks: set[asyncio.Task] = set()
@@ -411,16 +399,36 @@ class RemoteAdapter(ModelAdapter):
             self._http = aiohttp.ClientSession()
         return self._http
 
-    def _schedule(self, coro) -> bool:
-        if not self._closed and self._loop.is_running():
+    def _register_stream(self, stream: Stream, coro) -> bool:
+        with self._lock:
+            if self._closed or not self._loop.is_running():
+                coro.close()
+                return False
+            self._active_streams.add(stream)
             asyncio.run_coroutine_threadsafe(coro, self._loop)
             return True
+
+    def _unregister_stream(self, stream: Stream) -> None:
+        with self._lock:
+            self._active_streams.discard(stream)
+
+    def _schedule(self, coro) -> bool:
+        with self._lock:
+            if not self._closed and self._loop.is_running():
+                asyncio.run_coroutine_threadsafe(coro, self._loop)
+                return True
         coro.close()
         return False
 
     async def _shutdown_async(self) -> None:
-        for stream in list(self._active_streams):
-            stream.aborted = True
+        with self._lock:
+            active = list(self._active_streams)
+        for stream in active:
+            with stream.cond:
+                if not stream.aborted and stream.error is None:
+                    stream.error = "adapter closed"
+                stream.aborted = True
+                stream.cond.notify_all()
             await stream._abort_async()
         if self._abort_tasks:
             try:
@@ -438,9 +446,11 @@ class RemoteAdapter(ModelAdapter):
         self._http = None
 
     def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            active = list(self._active_streams)
         if self._loop.is_running():
             fut = asyncio.run_coroutine_threadsafe(self._shutdown_async(), self._loop)
             try:
@@ -448,28 +458,19 @@ class RemoteAdapter(ModelAdapter):
             except Exception:  # noqa: BLE001
                 fut.cancel()
             self._loop.call_soon_threadsafe(self._loop.stop)
+        for stream in active:
+            stream._mark_finished(error="adapter closed")
         self._thread.join(timeout=5.0)
         if not self._loop.is_running() and not self._loop.is_closed():
             self._loop.close()
 
     @classmethod
-    def connect(cls, url: str, checkpoint: str, **kw) -> "RemoteAdapter":
-        return cls(url, CheckpointText(checkpoint), **kw)
-
-    def tokenize(self, text: str) -> list[int]:
-        return self.text.tokenize(text)
-
-    def detokenize(self, ids: Sequence[int]) -> str:
-        return self.text.detokenize(ids)
-
-    def new_session(self) -> RemoteSession:
-        return RemoteSession(self)
-
-    def audio_stream(self) -> MelStream:
-        return MelStream()
-
-    def stats(self) -> dict:
-        return {"streams": self.streams_started, "restarts": self.restarts}
+    def connect(cls, url: str, checkpoint: str, **kw) -> "RemoteAdapter": return cls(url, CheckpointText(checkpoint), **kw)
+    def tokenize(self, text: str) -> list[int]: return self.text.tokenize(text)
+    def detokenize(self, ids: Sequence[int]) -> str: return self.text.detokenize(ids)
+    def new_session(self) -> RemoteSession: return RemoteSession(self)
+    def audio_stream(self) -> MelStream: return MelStream()
+    def stats(self) -> dict: return {"streams": self.streams_started, "restarts": self.restarts}
 
     def _local_only(self, *_args, **_kwargs):
         raise NotImplementedError("engine-backed adapter: decode through new_session(), no local cache or forward")

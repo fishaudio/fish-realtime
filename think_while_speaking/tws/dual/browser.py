@@ -40,9 +40,10 @@ drop it.
 
 from __future__ import annotations
 
+import math
 import threading
 from collections import defaultdict, deque
-from typing import Callable
+from typing import Any, Callable
 
 import numpy as np
 
@@ -134,10 +135,12 @@ class BrowserPlayer(PCMPlayer):
                  send_cancel: Callable[[int], None]) -> None:
         super().__init__(timeline)
         self.send_pcm, self.send_cancel = send_pcm, send_cancel
-        self.acks: deque[tuple[int, int]] = deque()  # from the network side, applied by ``advance``
+        self.acks: deque[tuple[int, int, Any]] = deque()  # (generation, cumulative_samples, optional hw intervals)
         self.sent: dict[int, int] = defaultdict(int)  # samples sent per generation
         self.target: dict[int, int] = defaultdict(int)  # samples the browser confirmed per generation
         self.done: dict[int, int] = defaultdict(int)  # samples consumed per generation (``consumed`` * RATE)
+        self._pending: dict[int, deque[tuple[int, list[tuple[float, float]]]]] = defaultdict(deque)
+        self._hw_off: dict[int, float] = {}  # audio-worklet clock -> session clock offset per generation
         self.frozen: set[int] = set()
         self.rejected = 0  # acks that did not count
 
@@ -152,29 +155,30 @@ class BrowserPlayer(PCMPlayer):
         self.send_pcm(generation, segment_id, offset, pcm)
         return start, self.queued_end[generation]
 
-    def ack(self, generation: int, samples: int) -> None:
-        self.acks.append((generation, samples))
+    def ack(self, generation: int, samples: int, intervals=None) -> None:
+        self.acks.append((generation, samples, intervals))
 
-    def _apply_acks(self) -> None:
-        while self.acks:
-            g, n = self.acks.popleft()
-            if type(g) is int and type(n) is int and g not in self.frozen \
-                    and 0 <= self.target.get(g, 0) <= n <= self.sent.get(g, 0):
-                self.target[g] = n
-            else:
-                self.rejected += 1
+    @staticmethod
+    def _clean_intervals(raw) -> list[tuple[float, float]]:
+        if not isinstance(raw, list):
+            return []
+        out = []
+        for item in raw:
+            if isinstance(item, (list, tuple)) and len(item) == 2 \
+                    and isinstance(item[0], (int, float)) and isinstance(item[1], (int, float)) \
+                    and not isinstance(item[0], bool) and not isinstance(item[1], bool):
+                a, b = float(item[0]), float(item[1])
+                if math.isfinite(a) and math.isfinite(b) and b > a:
+                    out.append((a, b))
+        return out
 
-    def advance(self, now: float) -> dict[int, float]:
-        self._apply_acks()
-        new = {g: n - self.done[g] for g, n in self.target.items() if n > self.done[g]}
-        if not new:
-            return {}
-        self.cursor = max(self.cursor, now - sum(new.values()) / RATE)
-        moved: dict[int, float] = {}
-        while self.queue:
+    def _consume(self, g: int, samples: int, moved: dict[int, float]) -> None:
+        rem = samples
+        while rem > 0 and self.queue:
             head = self.queue[0]
-            g = head.generation
-            n = min(len(head.pcm) - head.offset, new.get(g, 0))
+            if head.generation != g:
+                break
+            n = min(len(head.pcm) - head.offset, rem)
             if n <= 0:
                 break
             if head.offset == 0 and head.first:
@@ -185,16 +189,62 @@ class BrowserPlayer(PCMPlayer):
             head.offset += n
             self.cursor += n / RATE
             self._record_interval(self.spans[-1], t0, self.cursor)
-            new[g] -= n
+            rem -= n
             self.done[g] += n
             self.consumed[g] = self.done[g] / RATE
             moved[g] = self.consumed[g]
             if head.offset >= len(head.pcm):
                 self.queue.popleft()
                 self.spans[-1]["end"] = self.cursor
+
+    def advance(self, now: float) -> dict[int, float]:
+        while self.acks:
+            g, n, raw_ivs = self.acks.popleft()
+            if type(g) is int and type(n) is int and g not in self.frozen \
+                    and 0 <= self.target.get(g, 0) <= n <= self.sent.get(g, 0):
+                delta = n - self.target[g]
+                self.target[g] = n
+                if delta > 0:
+                    self._pending[g].append((delta, self._clean_intervals(raw_ivs)))
+            else:
+                self.rejected += 1
+        moved: dict[int, float] = {}
+        while self.queue:
+            g = self.queue[0].generation
+            steps = self._pending.get(g)
+            if not steps:
+                break
+            if g not in self._hw_off:
+                last_end = None
+                for _, ivs in steps:
+                    if ivs:
+                        last_end = ivs[-1][1]
+                if last_end is not None:
+                    self._hw_off[g] = now - last_end
+            pending_no_ivs = sum(d for d, ivs in steps if not ivs)
+            while steps and self.queue and self.queue[0].generation == g:
+                delta, ivs = steps.popleft()
+                if ivs:
+                    off, rem = self._hw_off[g], delta
+                    total_dur = sum(b - a for a, b in ivs)
+                    for k, (a, b) in enumerate(ivs):
+                        if rem <= 0:
+                            break
+                        self.cursor = max(self.cursor, a + off)
+                        take = rem if k == len(ivs) - 1 else min(rem, max(1, round(delta * (b - a) / total_dur)))
+                        self._consume(g, take, moved)
+                        rem -= take
+                else:
+                    self.cursor = max(self.cursor, now - pending_no_ivs / RATE)
+                    self._consume(g, delta, moved)
+                    pending_no_ivs -= delta
+            if not steps:
+                self._pending.pop(g, None)
         return moved
 
     def cancel(self, generation: int, unfinished: set[int] = frozenset()) -> None:
         super().cancel(generation, unfinished)
+        self._pending.pop(generation, None)
+        self._hw_off.pop(generation, None)
         self.frozen.add(generation)
         self.send_cancel(generation)

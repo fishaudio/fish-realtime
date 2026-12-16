@@ -342,9 +342,99 @@ def check_atd_internal_timeout_and_timing() -> dict:
     return {"atd_internal_timeout_state": state, "underrun_gap": lat["max_gap"], "unreachable_barge_s": round(dt, 2)}
 
 
+def check_r3_lifecycle_and_browser_intervals() -> dict:
+    """Immediate TTS shutdown, rejected LiveSession config cleanup, batched browser ack gaps, and reset cancel."""
+    import tempfile
+    from tws.dual.browser import BrowserPlayer
+    from tws.dual.config import load_dual
+    from tws.dual.fish_tts import FishStreamTTS
+    from tws.dual.live import LiveSession
+    from tws.dual.media import Clock, RATE, Timeline
+    from tws.dual.timing import turn_latency
+    from tws.dual.web import VoiceService
+    from tws.model.remote import RemoteAdapter
+    from tests.dual_stream import ScriptedThinker
+
+    # 1. Immediate tts.stream() + tts.close() unblocks next(stream) with error instead of hanging
+    tts = FishStreamTTS(api_key="test-key", url="http://127.0.0.1:1/v1/tts")
+    stream = tts.stream("hello")
+    tts.close()
+    try:
+        next(stream)
+        raise AssertionError("expected RuntimeError on closed TTS")
+    except RuntimeError as exc:
+        assert "closed" in str(exc).lower(), exc
+
+    # 2. Rejected DualEngine config in LiveSession closes & joins SpeechWorker (no leaked thread)
+    rem = RemoteAdapter("http://127.0.0.1:1", ScriptedThinker())
+    try:
+        before_speech = [t for t in threading.enumerate() if t.name == "speech" and t.is_alive()]
+        try:
+            LiveSession(rem, load_dual(), lambda s: np.zeros(RATE // 10, np.float32), Clock())
+            raise AssertionError("expected ValueError for RemoteAdapter + batch joint")
+        except ValueError:
+            pass
+        after_speech = [t for t in threading.enumerate() if t.name == "speech" and t.is_alive()]
+        assert len(after_speech) <= len(before_speech), (before_speech, after_speech)
+    finally:
+        rem.close()
+
+    # 3. Batched BrowserPlayer acks with hardware intervals preserve underrun gaps in turn_latency()
+    bp = BrowserPlayer(Timeline(), lambda *a: None, lambda *a: None)
+    seg = np.ones(int(0.2 * RATE), dtype=np.float32)
+    bp.enqueue(1, 0, seg, now=0.0)
+    bp.ack(1, int(0.1 * RATE), intervals=[[10.0, 10.1]])
+    bp.ack(1, int(0.2 * RATE), intervals=[[10.6, 10.7]])  # 0.5 s underrun between batched acks
+    bp.advance(now=2.6)
+    lat = turn_latency([{"event": "turn_start", "generation": 1, "t": 0.0}], bp.spans, 1)
+    assert abs(lat["max_gap"] - 0.5) < 0.01, (bp.spans, lat)
+
+    # 4. Cancelling serve() mid-atd.reset() quarantines service (broken) and disconnects late reset
+    release = threading.Event()
+    entered = threading.Event()
+    disconnected = threading.Event()
+
+    class SlowATD:
+        ticks = []
+        def reset(self):
+            entered.set()
+            release.wait(timeout=5.0)
+        def disconnect(self):
+            disconnected.set()
+
+    class DummyConn:
+        info = {}
+        async def send_json(self, obj): pass
+        async def close(self): pass
+
+    async def cancel_reset() -> tuple[str, bool]:
+        with tempfile.TemporaryDirectory() as root:
+            svc = VoiceService(lambda *a: None, SlowATD(), root, reset_timeout=5.0)
+            assert svc.claim() is None
+            task = asyncio.create_task(svc.serve(DummyConn()))
+            await asyncio.to_thread(entered.wait, 2.0)
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            assert svc.state == "broken" and svc.claim() == "broken", svc.state
+            release.set()
+            for _ in range(50):
+                if disconnected.is_set():
+                    break
+                await asyncio.sleep(0.02)
+            return svc.state, disconnected.is_set()
+
+    cstate, disc = asyncio.run(cancel_reset())
+    assert cstate == "broken" and disc, (cstate, disc)
+    return {"imm_tts_close": "ok", "live_reject_clean": "ok", "batched_gap": lat["max_gap"], "cancel_reset_disc": disc}
+
+
 def main() -> None:
     print("atd ws & tts smoke: ok", {**check_atd_ws_client(), **check_speech_server_tts(),
-                                     **check_stt_ready_timeout(), **check_atd_internal_timeout_and_timing()})
+                                     **check_stt_ready_timeout(), **check_atd_internal_timeout_and_timing(),
+                                     **check_r3_lifecycle_and_browser_intervals()})
 
 
 if __name__ == "__main__":
