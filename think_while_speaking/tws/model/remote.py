@@ -162,16 +162,20 @@ class Stream:
                     raise RuntimeError(f"HTTP {r.status}: {(await r.text())[:300]}")
                 buf = b""
                 async for chunk in r.content.iter_any():
-                    if self.aborted:
+                    if self.aborted or self._backend_done:
                         break
                     buf += chunk
                     while b"\n" in buf:
                         raw_line, buf = buf.split(b"\n", 1)
                         self._handle_line(raw_line.rstrip(b"\r"))
-                if buf and not self.aborted:
+                        if self.aborted or self._backend_done:
+                            break
+                    if self.aborted or self._backend_done:
+                        break
+                if buf and not self.aborted and not self._backend_done:
                     self._handle_line(buf.rstrip(b"\r"))
-                if not self.aborted:
-                    self._backend_done = True
+                if not self.aborted and not self._backend_done:
+                    raise RuntimeError("engine stream ended before terminal frame")
         except asyncio.CancelledError:
             if not self.aborted:
                 self._mark_finished(error="adapter closed")
@@ -220,13 +224,13 @@ class Stream:
 
     def abort(self, join_timeout: float = 0.0) -> None:
         """Cancel the local stream immediately and ask the engine to abort ``rid`` if still active."""
-        need_abort = False
+        need_async = False
         with self.cond:
             if not self.aborted:
                 self.aborted = True
-                need_abort = not self._backend_done
+                need_async = not self.finished or (not self._backend_done and not self._abort_sent)
                 self.cond.notify_all()
-        if need_abort:
+        if need_async:
             if not self.adapter._schedule(self._abort_async()):
                 self._mark_finished()
         if join_timeout > 0:

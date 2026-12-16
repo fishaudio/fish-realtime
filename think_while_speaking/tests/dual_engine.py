@@ -44,9 +44,11 @@ class FakeEngine:
     """Greedy streams of ``model._next`` over the request's ids, one id per SSE event."""
 
     def __init__(self, model, delay: float = 0.0005, abort_after: int | None = None,
-                 cumulative: bool = False, stall: bool = False) -> None:
+                 cumulative: bool = False, stall: bool = False,
+                 truncate_after: int | None = None, stall_after_finish: bool = False) -> None:
         self.model, self.delay, self.abort_after = model, delay, abort_after
         self.cumulative, self.stall = cumulative, stall
+        self.truncate_after, self.stall_after_finish = truncate_after, stall_after_finish
         self.requests: list[dict] = []
         self.aborted: set[str] = set()
         self.open: set[str] = set()
@@ -94,9 +96,14 @@ class FakeEngine:
                         self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
                         self.wfile.flush()
                         time.sleep(engine.delay)
+                        if engine.truncate_after is not None and n + 1 >= engine.truncate_after:
+                            return
                         if stop or token is None:
                             break
                         ids.append(token)
+                    if engine.stall_after_finish:
+                        engine._release_stall.wait(10.0)
+                        return
                     self.wfile.write(b"data: [DONE]\n\n")
                 except (BrokenPipeError, ConnectionResetError):
                     pass
@@ -406,7 +413,47 @@ def check_cumulative_and_stalled_abort() -> dict:
         stalled._release_stall.set()
         adapter2.close()
         stalled.close()
-    return {"cumulative": "ok", "stalled_abort_s": round(elapsed, 3), "immediate_abort_s": round(imm, 3)}
+
+    # Premature HTTP EOF without [DONE] or finish_reason raises and aborts backend
+    trunc = FakeEngine(TapeThinker(TAPE), truncate_after=1)
+    ad_t = RemoteAdapter(trunc.url, TapeThinker(TAPE), timeout=5.0)
+    try:
+        st = ad_t.new_session()
+        st.feed_text("hi")
+        assert st.choose(0.0) is not None
+        st.feed_ids([st.choose(0.0)])
+        try:
+            st.choose(0.0)
+            raise AssertionError("expected premature EOF error")
+        except RuntimeError as exc:
+            assert "terminal" in str(exc) or "failed" in str(exc), exc
+        deadline = time.monotonic() + 2.0
+        while not trunc.aborted and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert trunc.aborted, "premature EOF did not send /abort_request"
+    finally:
+        ad_t.close()
+        trunc.close()
+
+    # Terminal finish_reason followed by stalled response finishes immediately without waiting for EOF or abort RPC
+    hang = FakeEngine(TapeThinker(TAPE), stall_after_finish=True)
+    ad_h = RemoteAdapter(hang.url, TapeThinker(TAPE), max_new_tokens=2, timeout=30.0)
+    try:
+        sh = ad_h.new_session()
+        sh.feed_text("hi")
+        t_start = time.monotonic()
+        for _ in range(4):  # 2 tokens per stream -> both streams hit length finish_reason then stall HTTP
+            tok = sh.choose(0.0)
+            sh.feed_ids([tok])
+        sh.close()
+        hang_dt = time.monotonic() - t_start
+        assert hang_dt < 1.5 and ad_h.streams_started == 2 and not hang.aborted, (hang_dt, ad_h.stats(), hang.aborted)
+    finally:
+        hang._release_stall.set()
+        ad_h.close()
+        hang.close()
+    return {"cumulative": "ok", "stalled_abort_s": round(elapsed, 3), "immediate_abort_s": round(imm, 3),
+            "post_finish_stall_s": round(hang_dt, 3)}
 
 
 def _capture(fn, out: list) -> None:
