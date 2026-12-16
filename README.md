@@ -70,6 +70,7 @@ Realtime1-Mini comes with **Day-0 support** in both open-source omni-modality se
 ### Run it as a full-duplex agent, and measure it
 
 - **[`realtime/`](realtime)** — a small server that runs the open turn detector, the Thinker and [S2-Pro](https://huggingface.co/fishaudio/s2-pro) together as a full-duplex voice agent behind the OpenAI Realtime protocol.
+- **[`think_while_speaking/`](think_while_speaking)** — parallel experimental **training-free dual-stream** think-while-speaking runtime for an unmodified `Realtime1-Mini-Thinker`, allowing spoken segments to begin while `<think>` is still in progress. Reuses `realtime/atd_server` (or built-in VAD) and `s2-pro` / Fish Audio streaming TTS, with a browser AudioWorklet UI and offline WAV replay CLI. Supports immediate `--mock` CPU preview and passes 16/16 CPU loopback tests; live GPU serving requires a custom SGLang-style `/generate` backend (not standard `/v1/chat/completions`) and has not yet been verified end-to-end on live GPU servers—see [`think_while_speaking/README.md`](think_while_speaking/README.md) for the contract and setup.
 - **[`evals/tau_voice/`](evals/tau_voice)** — τ-Voice 2.0 and 1.0: whole phone calls with tools, with simulated callers that speak with open weights.
 - **[`evals/audio_understanding/`](evals/audio_understanding)** and **[`evals/duplex_interaction/`](evals/duplex_interaction)** — audio understanding, and turn taking in full duplex.
 
