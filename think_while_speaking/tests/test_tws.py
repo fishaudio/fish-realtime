@@ -15,7 +15,7 @@ def _run(mod: str) -> None:
 def test_mock_adapter() -> None: _run("mock_adapter")
 def test_policy_config() -> None: _run("policy_config")
 def test_runtime_events() -> None: _run("runtime_events")
-def test_stop_tokens() -> None: _run("stop_tokens")
+def test_stop_tokens() -> None: importlib.import_module("tests.stop_tokens").main([])
 def test_dual_stream() -> None: _run("dual_stream")
 def test_dual_commit() -> None: _run("dual_commit")
 def test_dual_pace() -> None: _run("dual_pace")

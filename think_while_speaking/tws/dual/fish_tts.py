@@ -4,24 +4,28 @@ Two backends yield float32 16 kHz mono PCM pieces as audio arrives (for ``media.
 
 - ``SpeechServerTTS``: local OpenAI-compatible ``/v1/audio/speech`` (SGLang-Omni / vLLM-Omni
   serving ``fishaudio/s2-pro``) with a reference clip + transcript (defaulting to
-  ``../realtime/voices/agent.wav``);
-- ``FishStreamTTS``: Fish Audio API (``https://api.fish.audio/v1/tts``) or a self-hosted
-  ``fish-speech`` API server, using ``FISH_API_KEY`` (or ``key_file``).
+  ``../realtime/voices/agent.wav``), streaming 44.1 kHz PCM resampled to 16 kHz via ``soxr``;
+- ``FishStreamTTS``: hosted Fish Audio API (``https://api.fish.audio/v1/tts``), requesting
+  16 kHz PCM directly using ``FISH_API_KEY`` (or ``key_file``).
 
-One HTTP client keeps its connection warm across segments. API keys are never logged.
+Both backends run over a shared ``aiohttp.ClientSession`` on a background event loop so:
+- transient errors before the first audio byte are retried up to 4 times with backoff;
+- calling ``abort()`` on an in-flight stream cancels its HTTP task immediately (even while
+  stalled on connect, headers, body read, or retry sleep), unblocking ``SpeechWorker``.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import os
+import queue
+import threading
 from pathlib import Path
 from typing import Iterator
 
-import httpx
+import aiohttp
 import numpy as np
-import torch
-import torchaudio.functional as AF
 
 from tws.dual.media import RATE
 
@@ -32,6 +36,7 @@ SERVER_URL = "http://127.0.0.1:8091/v1"
 SERVER_MODEL = "fishaudio/s2-pro"
 SERVER_NATIVE_RATE = 44100
 DEFAULT_VOICE = Path(__file__).resolve().parents[3] / "realtime" / "voices" / "agent.wav"
+_DONE = object()
 
 
 def resolve_fish_key(api_key: str = "", key_file: str = "", key_env: str = "FISH_API_KEY") -> str:
@@ -44,14 +49,182 @@ def resolve_fish_key(api_key: str = "", key_file: str = "", key_env: str = "FISH
     return key
 
 
-def _resample_chunk(pcm_f32: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
-    if src_rate == dst_rate or len(pcm_f32) == 0:
-        return pcm_f32
-    out = AF.resample(torch.from_numpy(pcm_f32), src_rate, dst_rate)
-    return out.numpy().astype(np.float32, copy=False)
+class _AudioStream(Iterator[np.ndarray]):
+    """Interruptible iterator yielding float32 16 kHz PCM pieces from an ``aiohttp`` stream task."""
+
+    def __init__(self, tts: "_BaseTTS", text: str) -> None:
+        self._tts = tts
+        self._q: queue.Queue = queue.Queue()
+        self._aborted = False
+        self._closed = False
+        self._task: asyncio.Task | None = None
+        if tts._closed or not tts._loop.is_running():
+            self._q.put((_DONE, RuntimeError("TTS client is closed")))
+        else:
+            asyncio.run_coroutine_threadsafe(self._start(text), tts._loop)
+
+    async def _start(self, text: str) -> None:
+        if self._aborted:
+            self._q.put((_DONE, None))
+            return
+        self._task = asyncio.create_task(self._run(text))
+
+    async def _run(self, text: str) -> None:
+        err: BaseException | None = None
+        try:
+            await self._tts._stream_with_retry(text, self._emit)
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:  # noqa: BLE001
+            if not self._aborted:
+                err = exc
+        finally:
+            self._q.put((_DONE, err))
+
+    def _emit(self, pcm: np.ndarray) -> None:
+        if not self._aborted and len(pcm):
+            self._q.put((pcm, None))
+
+    def abort(self) -> None:
+        """Immediately cancel any in-flight HTTP connect, read, or retry backoff."""
+        if self._aborted:
+            return
+        self._aborted = True
+        self._q.put((_DONE, None))
+        if not self._tts._closed and self._tts._loop.is_running():
+            asyncio.run_coroutine_threadsafe(self._cancel_task(), self._tts._loop)
+
+    async def _cancel_task(self) -> None:
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self.abort()
+
+    def __iter__(self) -> "_AudioStream":
+        return self
+
+    def __next__(self) -> np.ndarray:
+        if self._closed or self._aborted:
+            raise StopIteration
+        item, err = self._q.get()
+        if item is _DONE:
+            self._closed = True
+            if err is not None and not self._aborted:
+                raise err
+            raise StopIteration
+        return item
 
 
-class SpeechServerTTS:
+class _BaseTTS:
+    native_rate = RATE
+
+    def __init__(self, url: str, headers: dict[str, str], timeout: float = 120.0,
+                 connect_timeout: float = 10.0, read_timeout: float = 30.0, retries: int = 4) -> None:
+        self.url = url
+        self.headers = headers
+        self.timeout = aiohttp.ClientTimeout(total=timeout, sock_connect=connect_timeout, sock_read=read_timeout)
+        self.retries = max(1, retries)
+        self._closed = False
+        self._http: aiohttp.ClientSession | None = None
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._loop.run_forever, name="tts-http", daemon=True)
+        self._thread.start()
+
+    def _body(self, text: str) -> dict:
+        raise NotImplementedError
+
+    async def _ensure_http(self) -> aiohttp.ClientSession:
+        if self._http is None or self._http.closed:
+            self._http = aiohttp.ClientSession()
+        return self._http
+
+    def _make_resampler(self):
+        if self.native_rate == RATE:
+            return None
+        try:
+            import soxr
+        except ImportError as exc:
+            raise ImportError(
+                f"soxr is required for streaming resampling ({self.native_rate} Hz -> {RATE} Hz): "
+                "install with `pip install soxr`"
+            ) from exc
+        return soxr.ResampleStream(self.native_rate, RATE, 1, dtype="float32", quality="HQ")
+
+    async def _stream_with_retry(self, text: str, emit) -> None:
+        last: object = "no audio"
+        http = await self._ensure_http()
+        for attempt in range(self.retries):
+            got = False
+            try:
+                resampler = self._make_resampler()
+                async with http.post(self.url, json=self._body(text), headers=self.headers, timeout=self.timeout) as r:
+                    if r.status != 200:
+                        raise aiohttp.ClientError(f"HTTP {r.status}: {(await r.text())[:200]}")
+                    carry = b""
+                    async for data in r.content.iter_any():
+                        data = carry + data
+                        cut = len(data) & ~1
+                        carry = data[cut:]
+                        if not cut:
+                            continue
+                        pcm = np.frombuffer(data[:cut], dtype="<i2").astype(np.float32) / 32768.0
+                        if resampler is not None:
+                            pcm = resampler.resample_chunk(pcm)
+                        if len(pcm):
+                            got = True
+                            emit(pcm)
+                    if resampler is not None:
+                        tail = resampler.resample_chunk(np.zeros(0, dtype=np.float32), last=True)
+                        if len(tail):
+                            got = True
+                            emit(tail)
+                if got:
+                    return
+                last = "no audio"
+            except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+                if got:
+                    raise RuntimeError(f"speech broke off in {text[:40]!r}: {exc}") from exc
+                last = exc
+            if attempt + 1 < self.retries:
+                await asyncio.sleep(0.3 * 2**attempt)
+        raise RuntimeError(f"no speech for {text[:40]!r}: {last}")
+
+    def stream(self, text: str) -> _AudioStream:
+        return _AudioStream(self, text)
+
+    __call__ = stream
+
+    async def _shutdown_async(self) -> None:
+        current = asyncio.current_task()
+        pending = [t for t in asyncio.all_tasks(self._loop) if t is not current and not t.done()]
+        for t in pending:
+            t.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        if self._http is not None and not self._http.closed:
+            await self._http.close()
+        self._http = None
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self._loop.is_running():
+            fut = asyncio.run_coroutine_threadsafe(self._shutdown_async(), self._loop)
+            try:
+                fut.result(timeout=5.0)
+            except Exception:  # noqa: BLE001
+                fut.cancel()
+            self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(timeout=5.0)
+        if not self._loop.is_running() and not self._loop.is_closed():
+            self._loop.close()
+
+
+class SpeechServerTTS(_BaseTTS):
     """OpenAI-compatible ``/v1/audio/speech`` streamer (SGLang-Omni / vLLM-Omni ``s2-pro``)."""
 
     def __init__(self, base_url: str = SERVER_URL, model: str = SERVER_MODEL,
@@ -63,90 +236,43 @@ class SpeechServerTTS:
             if not txt.is_file():
                 raise ValueError(f"What does {ref} say? Pass --voice-text or place a .txt file beside it.")
             voice_text = txt.read_text(encoding="utf-8").strip()
+        self.native_rate = native_rate
+        self._make_resampler()  # fail fast if soxr is missing
         kind = ref.suffix.lstrip(".").replace("mp3", "mpeg") or "wav"
         ref_b64 = base64.b64encode(ref.read_bytes()).decode("ascii")
-        self.url = base_url.rstrip("/") + "/audio/speech"
-        self.native_rate = native_rate
         self.options = {
             "model": model, "voice": "default", "response_format": "pcm", "stream": True,
             "ref_audio": f"data:audio/{kind};base64,{ref_b64}", "ref_text": voice_text,
         }
         self.name = f"server:{model}:voice={ref.name}"
-        self.client = httpx.Client(timeout=timeout, limits=httpx.Limits(keepalive_expiry=75.0))
+        super().__init__(base_url.rstrip("/") + "/audio/speech", headers={}, timeout=timeout)
 
-    def stream(self, text: str) -> Iterator[np.ndarray]:
-        body = {**self.options, "input": text}
-        try:
-            import soxr
-            resampler = None if self.native_rate == RATE else soxr.ResampleStream(
-                self.native_rate, RATE, 1, dtype="float32", quality="HQ")
-        except ImportError:
-            resampler = None
-        with self.client.stream("POST", self.url, json=body) as r:
-            if r.status_code != 200:
-                raise RuntimeError(f"speech server HTTP {r.status_code}: {r.read()[:200]!r}")
-            carry = b""
-            for chunk in r.iter_bytes():
-                chunk = carry + chunk
-                cut = len(chunk) & ~1
-                carry = chunk[cut:]
-                if not cut:
-                    continue
-                pcm = np.frombuffer(chunk[:cut], dtype="<i2").astype(np.float32) / 32768.0
-                if resampler is not None:
-                    pcm = resampler.resample_chunk(pcm)
-                elif self.native_rate != RATE:
-                    pcm = _resample_chunk(pcm, self.native_rate, RATE)
-                if len(pcm):
-                    yield pcm
-            if resampler is not None:
-                tail = resampler.resample_chunk(np.zeros(0, dtype=np.float32), last=True)
-                if len(tail):
-                    yield tail
-
-    __call__ = stream
-
-    def close(self) -> None:
-        self.client.close()
+    def _body(self, text: str) -> dict:
+        return {**self.options, "input": text}
 
 
-class FishStreamTTS:
-    """Fish Audio ``/v1/tts`` (or self-hosted ``fish-speech`` API) PCM streamer."""
+class FishStreamTTS(_BaseTTS):
+    """Hosted Fish Audio API (``https://api.fish.audio/v1/tts``) 16 kHz PCM streamer."""
 
     def __init__(self, key_file: str = "", model: str = FISH_MODEL, voice: str = FISH_VOICE,
                  url: str = FISH_URL, timeout: float = 60.0, api_key: str = "",
                  key_env: str = "FISH_API_KEY") -> None:
         self.key = resolve_fish_key(api_key=api_key, key_file=key_file, key_env=key_env)
-        self.url = url if url.rstrip("/").endswith("/v1/tts") else url.rstrip("/") + "/v1/tts"
+        endpoint = url if url.rstrip("/").endswith("/v1/tts") else url.rstrip("/") + "/v1/tts"
         self.model, self.voice = model, voice
         self.name = f"fish:{model}:voice={voice or 'default'}"
-        self.client = httpx.Client(timeout=timeout, limits=httpx.Limits(keepalive_expiry=75.0))
+        super().__init__(endpoint, headers={"Authorization": f"Bearer {self.key}", "model": model}, timeout=timeout)
 
-    def stream(self, text: str) -> Iterator[np.ndarray]:
+    def _body(self, text: str) -> dict:
         body = {"text": text, "format": "pcm", "sample_rate": RATE, "latency": "balanced", "normalize": True}
         if self.voice:
             body["reference_id"] = self.voice
-        headers = {"Authorization": f"Bearer {self.key}", "model": self.model}
-        with self.client.stream("POST", self.url, json=body, headers=headers) as r:
-            if r.status_code != 200:
-                raise RuntimeError(f"fish tts HTTP {r.status_code}: {r.read()[:200]!r}")
-            carry = b""
-            for chunk in r.iter_bytes():
-                chunk = carry + chunk
-                cut = len(chunk) & ~1  # PCM16: whole samples only
-                carry = chunk[cut:]
-                if cut:
-                    yield np.frombuffer(chunk[:cut], dtype="<i2").astype(np.float32) / 32768.0
-
-    __call__ = stream
-
-    def close(self) -> None:
-        self.client.close()
+        return body
 
 
 def build_tts(kind: str, tts_url: str = "", tts_model: str = "", voice: str = "",
               voice_text: str = "", key_env: str = "FISH_API_KEY", key_file: str = ""):
-    """Create the configured streaming TTS backend (``server`` = local s2-pro, ``fish`` = Fish API)."""
+    """Create the configured streaming TTS backend (``server`` = local s2-pro, ``fish`` = hosted Fish API)."""
     if kind == "server":
         return SpeechServerTTS(
             base_url=tts_url or SERVER_URL,

@@ -128,6 +128,8 @@ def check_atd_ws_client() -> dict:
         assert seen_playing == play_flags, (seen_playing, play_flags)
         assert got[0] == ["Opened"] and got[2] == ["EagerEnd"] and got[3] == ["Resumed"] and got[4] == ["TurnEnd"], got
         assert got[5] == ["HeldBackchannel"] and got[6] == ["BargeIn", "Opened"] and got[7] == ["TurnEnd"], got
+        atd.disconnect()
+        assert atd._ws is None
     finally:
         atd.close()
         loop, ev = stop_ev[0]
@@ -137,22 +139,32 @@ def check_atd_ws_client() -> dict:
 
 
 def check_speech_server_tts() -> dict:
-    """Verify ``SpeechServerTTS`` against a loopback ``/v1/audio/speech`` server using ``../realtime/voices/agent.wav``."""
+    """Verify ``SpeechServerTTS`` retry-until-first-audio, resampling, and instant worker cancel."""
+    import queue as qmod
+    import time
     from tws.dual.fish_tts import DEFAULT_VOICE, SpeechServerTTS
+    from tws.dual.media import SpeechWorker
 
     assert DEFAULT_VOICE.is_file(), f"missing {DEFAULT_VOICE}"
     seen_req: list[dict] = []
+    attempts = [0]
     ready = threading.Event()
     port_box: list[int] = []
     stop_ev: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
 
     async def run_server() -> None:
         async def speech(req):
-            seen_req.append(await req.json())
+            body = await req.json()
+            seen_req.append(body)
+            attempts[0] += 1
+            if body["input"] == "stall":
+                await asyncio.sleep(30.0)
+                return web.Response(status=200)
+            if attempts[0] == 1:
+                return web.Response(status=503, text="busy")  # triggers retry before first audio
             r = web.StreamResponse()
             await r.prepare(req)
-            # 0.5 s of 44.1 kHz PCM16 streamed in 3 pieces
-            pcm = np.full(22050, 1000, dtype="<i2")
+            pcm = np.full(22050, 1000, dtype="<i2")  # 0.5 s @ 44.1 kHz
             for piece in np.array_split(pcm, 3):
                 await r.write(piece.tobytes())
             await r.write_eof()
@@ -178,19 +190,72 @@ def check_speech_server_tts() -> dict:
     try:
         chunks = list(tts.stream("Hello world."))
         total = sum(len(c) for c in chunks)
+        assert attempts[0] == 2, f"expected 1 retry after 503, got {attempts[0]}"
         assert seen_req and seen_req[0]["input"] == "Hello world." and seen_req[0]["ref_text"], seen_req
         assert seen_req[0]["ref_audio"].startswith("data:audio/wav;base64,"), seen_req[0]["ref_audio"][:40]
         assert 7500 <= total <= 8500, f"expected ~8000 samples (0.5 s @ 16 kHz), got {total}"
+
+        # Interrupting an in-flight stalled TTS read unblocks SpeechWorker immediately
+        results: qmod.Queue = qmod.Queue()
+        worker = SpeechWorker(tts, results)
+        worker.submit(1, 0, "stall")
+        time.sleep(0.1)
+        t0 = time.monotonic()
+        worker.cancel(1)
+        g, sid, pcm, err, done = results.get(timeout=2.0)
+        elapsed = time.monotonic() - t0
+        worker.close()
+        worker.join(timeout=2.0)
+        assert g == 1 and done and pcm is None and elapsed < 1.5, (g, done, err, elapsed)
     finally:
         tts.close()
         loop, ev = stop_ev[0]
         loop.call_soon_threadsafe(ev.set)
         t.join(5.0)
-    return {"speech_server_tts": total}
+    return {"speech_server_tts": total, "cancel_stalled_s": round(elapsed, 3)}
+
+
+def check_stt_ready_timeout() -> dict:
+    """``FishStt`` fails cleanly if the server upgrades WebSocket but never sends ``session_started``."""
+    from tws.dual import stt as stt_mod
+
+    async def run() -> str:
+        async def stall_ws(req):
+            ws = web.WebSocketResponse()
+            await ws.prepare(req)
+            async for _ in ws:
+                pass
+            return ws
+
+        app = web.Application()
+        app.add_routes([web.get("/asr", stall_ws)])
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        events: list[tuple] = []
+        orig = stt_mod.READY_TIMEOUT_S
+        stt_mod.READY_TIMEOUT_S = 0.2
+        client = stt_mod.FishStt("", lambda *a: events.append(a), url=f"ws://127.0.0.1:{port}/asr", api_key="k")
+        try:
+            client.start()
+            for _ in range(150):
+                client.feed(bytes(stt_mod.CHUNK_BYTES))  # exceeds MAX_PENDING_CHUNKS
+            await asyncio.wait_for(client._done.wait(), 3.0)
+            assert client.status == "failed" and client._q.qsize() <= stt_mod.MAX_PENDING_CHUNKS
+            assert events and events[0][0] == "failed", events
+            return events[0][2]
+        finally:
+            stt_mod.READY_TIMEOUT_S = orig
+            await client.close()
+            await runner.cleanup()
+
+    return {"stt_timeout": asyncio.run(run())}
 
 
 def main() -> None:
-    print("atd ws & tts smoke: ok", {**check_atd_ws_client(), **check_speech_server_tts()})
+    print("atd ws & tts smoke: ok", {**check_atd_ws_client(), **check_speech_server_tts(), **check_stt_ready_timeout()})
 
 
 if __name__ == "__main__":

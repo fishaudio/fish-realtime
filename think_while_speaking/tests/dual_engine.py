@@ -43,11 +43,14 @@ from tests.dual_stream import USER, config
 class FakeEngine:
     """Greedy streams of ``model._next`` over the request's ids, one id per SSE event."""
 
-    def __init__(self, model, delay: float = 0.0005, abort_after: int | None = None) -> None:
-        self.model, self.delay, self.abort_after = model, delay, abort_after  # abort_after: an engine-side abort
+    def __init__(self, model, delay: float = 0.0005, abort_after: int | None = None,
+                 cumulative: bool = False, stall: bool = False) -> None:
+        self.model, self.delay, self.abort_after = model, delay, abort_after
+        self.cumulative, self.stall = cumulative, stall
         self.requests: list[dict] = []
         self.aborted: set[str] = set()
         self.open: set[str] = set()
+        self._release_stall = threading.Event()
         engine = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -58,15 +61,18 @@ class FakeEngine:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path == "/abort_request":
                     engine.aborted.add(body["rid"])
-                    self.send_response(200)
+                    self.send_response(500 if engine.stall else 200)
                     self.end_headers()
                     return
                 engine.requests.append(body)
+                if engine.stall:
+                    engine._release_stall.wait(10.0)
+                    return
                 engine.open.add(body["rid"])
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
-                ids, params = list(body["input_ids"]), body["sampling_params"]
+                ids, params, gen = list(body["input_ids"]), body["sampling_params"], []
                 try:
                     for n in range(params["max_new_tokens"]):
                         if body["rid"] in engine.aborted:
@@ -74,10 +80,17 @@ class FakeEngine:
                         token = int(engine.model._next(ids).argmax())
                         stop = token in params["stop_token_ids"]
                         last = stop or n == params["max_new_tokens"] - 1
-                        meta = {"finish_reason": {"type": "stop" if stop else "length"}} if last else {}
+                        meta: dict = {"finish_reason": {"type": "stop" if stop else "length"}} if last else {}
                         if engine.abort_after is not None and n == engine.abort_after:
                             token, meta = None, {"finish_reason": {"type": "abort", "message": "scheduler full"}}
-                        event = {"output_ids": [] if token is None else [token], "meta_info": meta}
+                        if token is not None:
+                            gen.append(token)
+                        if engine.cumulative:
+                            meta["completion_tokens"] = len(gen)
+                            out_ids = list(gen)
+                        else:
+                            out_ids = [] if token is None else [token]
+                        event = {"output_ids": out_ids, "meta_info": meta}
                         self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
                         self.wfile.flush()
                         time.sleep(engine.delay)
@@ -119,13 +132,14 @@ def drive(adapter, history=USER, **kw):
     raise AssertionError("turn did not end")
 
 
-def check_same_as_local(max_new_tokens: int = 2048) -> dict:
+def check_same_as_local(max_new_tokens: int = 2048, cumulative: bool = False) -> dict:
     local, local_chunks = drive(TapeThinker(TAPE))
-    engine = FakeEngine(TapeThinker(TAPE))
+    engine = FakeEngine(TapeThinker(TAPE), cumulative=cumulative)
     adapter = RemoteAdapter(engine.url, TapeThinker(TAPE), max_new_tokens=max_new_tokens)
     try:
         remote, remote_chunks = drive(adapter)
     finally:
+        adapter.close()
         engine.close()
     calls = lambda t: [(c.kind, c.text) for c in t.calls]
     assert calls(remote) == calls(local) and remote.committed == local.committed == TAPE, (calls(remote), calls(local))
@@ -158,6 +172,7 @@ def check_cancel() -> dict:
         assert waited < 0.1 and not engine.open, (waited, engine.open)
         assert engine.aborted, "no stream was aborted"
     finally:
+        adapter.close()
         engine.close()
     return {"cancelled_after_s": round(waited, 3), "aborted_streams": len(engine.aborted)}
 
@@ -170,6 +185,7 @@ def check_audio() -> dict:
     try:
         drive(adapter, history=[Turn("user", audio=chunks)])
     finally:
+        adapter.close()
         engine.close()
     first = engine.requests[0]
     runs = first["audio_features"]
@@ -253,6 +269,7 @@ def check_catch_up() -> dict:
         finally:
             RemoteSession.ready, DualTurn.step_think, DualTurn.begin_call = saved
     finally:
+        adapter.close()
         engine.close()
     i = next(i for i, x in enumerate(trace) if x[0] == "begin" and x[1])  # the first substantive call
     (_, n, snap), (_, k, before, after, stops, cap) = trace[i - 2], trace[i - 1]
@@ -274,20 +291,24 @@ def check_engine_abort() -> dict:
         assert "engine aborted" in str(e), e
         return {"engine_abort": "raised"}
     finally:
+        adapter.close()
         engine.close()
     raise AssertionError("an engine-side abort ended the turn normally")
 
 
 def check_refusals() -> dict:
     adapter = RemoteAdapter("http://127.0.0.1:9", TapeThinker(TAPE))
-    refused = []
-    for kw in ({"joint": "interleave", "listen_ahead": False}, {"joint": "serial", "listen_ahead": True}):
-        try:
-            DualEngine(adapter, config(**kw), sink=None)
-        except ValueError:
-            refused.append(kw)
-    assert len(refused) == 2, refused
-    return {"refused": len(refused)}
+    try:
+        refused = []
+        for kw in ({"joint": "interleave", "listen_ahead": False}, {"joint": "serial", "listen_ahead": True}):
+            try:
+                DualEngine(adapter, config(**kw), sink=None)
+            except ValueError:
+                refused.append(kw)
+        assert len(refused) == 2, refused
+        return {"refused": len(refused)}
+    finally:
+        adapter.close()
 
 
 def check_length_continue_during_wait() -> dict:
@@ -321,15 +342,38 @@ def check_length_continue_during_wait() -> dict:
         assert sink.done.wait(30) and sink.status == "done", getattr(sink, "status", None)
         dual.close()
     finally:
+        adapter.close()
         engine.close()
     assert closed_while_held and adapter.streams_started > 3, (closed_while_held, adapter.stats())
     return {"length_continue_while_held": {"closed_while_held": closed_while_held, "streams": adapter.streams_started}}
 
 
+def check_cumulative_and_stalled_abort() -> dict:
+    """Stock cumulative SGLang ``output_ids`` decodes identically; stalled stream aborts fast."""
+    check_same_as_local(cumulative=True)
+    stalled = FakeEngine(TapeThinker(TAPE), stall=True)
+    adapter2 = RemoteAdapter(stalled.url, TapeThinker(TAPE), timeout=30.0)
+    try:
+        sess = adapter2.new_session()
+        sess.feed_text("hi")
+        sess.pump(0.0)
+        time.sleep(0.05)
+        t0 = time.monotonic()
+        sess.close()
+        elapsed = time.monotonic() - t0
+        assert elapsed < 1.5, f"stalled stream close took {elapsed:.2f}s"
+    finally:
+        stalled._release_stall.set()
+        adapter2.close()
+        stalled.close()
+    return {"cumulative": "ok", "stalled_abort_s": round(elapsed, 3)}
+
+
 def main() -> None:
     cut = check_same_as_local(max_new_tokens=7)  # streams cut by the engine's length cap continue
     out = {**check_same_as_local(), "cut_streams": cut["streams"], **check_cancel(), **check_audio(),
-           **check_catch_up(), **check_engine_abort(), **check_refusals(), **check_length_continue_during_wait()}
+           **check_catch_up(), **check_engine_abort(), **check_refusals(), **check_length_continue_during_wait(),
+           **check_cumulative_and_stalled_abort()}
     print("dual engine smoke: ok (scripted models)", out)
 
 

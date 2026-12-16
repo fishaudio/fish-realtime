@@ -1,11 +1,10 @@
 """Taking back what A said while F thought, once F's finished thinking contradicts it (``correct_said``).
 
-The final continuation sees F's whole thinking and the answer so far, and ``FINAL_NOTE`` asks it to correct a
-wrong claim, yet it goes on from the answer instead (jobs 4589, 4606: none of 97 replies with a wrong claim took
-it back). A one-token check (``pace.CONFLICT_CHECK``) detects factual conflicts against the
-finished thinking, and a short correction sentence written as a user turn (``pace.CORRECTION_ASK``)
-explicitly takes back what was contradicted before the final continuation runs.
-was spoken after the current sentence ended (jobs 4640, 4644). Here, as there:
+Even when ``FINAL_NOTE`` asks the final continuation to correct an earlier mistake, the model often
+continues from its spoken prefix instead. A one-token check (``pace.CONFLICT_CHECK``) detects
+factual conflicts against the finished thinking, and a short correction sentence written as a user
+turn (``pace.CORRECTION_ASK``) explicitly takes back what was contradicted right after the current
+sentence ends, before the final continuation resumes:
 
 - when the final continuation opens (``speak._open_rest``) after F closed by itself (``closed_by == "model"``; a
   cut-off thinking, a hook, a turn without thinking or nothing said is skipped), the check asks, on a fork of F,

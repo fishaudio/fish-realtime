@@ -1,9 +1,8 @@
 """Realtime1-Mini chat-template rendering for inference with raw audio segments.
 
-The checkpoint template cannot render audio items, so prompts are rendered here as a
-list of text parts plus ``AUDIO`` markers. Text parts are tokenized one by one (as the
-SFT converter does); an ``AUDIO`` marker becomes ``<|audio_start|>``, the audio
-placeholders, ``<|audio_end|>`` (inference: projected patches; export: mel features).
+The checkpoint template cannot render raw audio segments directly, so prompts are rendered
+here as a list of text parts plus ``AUDIO`` markers. Each text part is tokenized separately;
+an ``AUDIO`` marker becomes ``<|audio_start|>``, the audio placeholders, and ``<|audio_end|>``.
 History keeps only spoken answers: earlier assistant turns carry no thinking.
 """
 

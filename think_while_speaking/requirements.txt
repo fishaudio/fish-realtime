@@ -1,10 +1,8 @@
 aiohttp>=3.10
-httpx
 huggingface_hub
 msgpack
 numpy
 pyyaml
-requests
 soundfile
 soxr
 torch

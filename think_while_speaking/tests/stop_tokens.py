@@ -11,10 +11,10 @@ from tws.model.mock import MockAdapter
 from tws.model.stop import StopMatcher
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--tokenizer", default="")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not args.tokenizer:
         mock = MockAdapter()
         sp = mock.special

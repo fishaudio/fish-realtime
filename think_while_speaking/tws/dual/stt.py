@@ -24,6 +24,8 @@ URL = "wss://api.fish.audio/v1/asr/realtime"
 SR = 16000
 CHUNK_BYTES = SR * 2 // 10  # 100 ms of pcm_s16le per audio message
 KEEPALIVE_S = 10.0  # the server drops a session idle for 30 s
+READY_TIMEOUT_S = 15.0  # deadline for session_started after WebSocket upgrade
+MAX_PENDING_CHUNKS = 100  # cap pre-connection audio buffer (~10 s)
 CONFIG = {"type": "config", "protocol_version": 1,
           "audio": {"format": "pcm_s16le", "sample_rate": SR, "channels": 1},
           "turn_detection": {"mode": "vad", "silence_timeout_ms": 700},
@@ -64,6 +66,11 @@ class FishStt:
 
     def _flush(self) -> None:
         if self._pending:
+            if self.status == "connecting" and self._q.qsize() >= MAX_PENDING_CHUNKS:
+                try:
+                    self._q.get_nowait()  # drop oldest chunk to bound pre-connect memory
+                except asyncio.QueueEmpty:
+                    pass
             self.sent_bytes += len(self._pending)
             self._q.put_nowait({"type": "audio", "data": bytes(self._pending)})
             self._pending.clear()
@@ -115,8 +122,15 @@ class FishStt:
                         raise
                     await asyncio.sleep(2.0 * (attempt + 1))
             await self._ws.send_bytes(msgpack.packb(CONFIG))
+            ready_deadline = asyncio.get_running_loop().time() + READY_TIMEOUT_S
             while self.status in ("connecting", "open"):
-                msg = await self._ws.receive()
+                if self.status == "connecting":
+                    rem = ready_deadline - asyncio.get_running_loop().time()
+                    if rem <= 0:
+                        raise asyncio.TimeoutError("STT session_started timed out")
+                    msg = await asyncio.wait_for(self._ws.receive(), rem)
+                else:
+                    msg = await self._ws.receive()
                 if msg.type != aiohttp.WSMsgType.BINARY:
                     if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
                         self._fail(f"closed {self._ws.close_code}")
@@ -134,6 +148,12 @@ class FishStt:
             self._done.set()
             if self._writer is not None:
                 self._writer.cancel()
+            for closing in (self._ws, self._http):
+                if closing is not None and not closing.closed:
+                    try:
+                        await asyncio.wait_for(closing.close(), 1.0)
+                    except Exception:  # noqa: BLE001
+                        pass
 
     async def _write(self, pack) -> None:
         try:

@@ -32,7 +32,7 @@ from tws.runtime.loop import Turn
 from tests.dual_stream import USER, ReplacingThinker, ScriptedThinker, config, drive
 
 # No opener and almost no wait: A's first call comes after one F token, as these commit-path
-# cases were written for (the opener path is covered by ``smoke.dual_stream``).
+# cases were written for (the opener path is covered by ``tests.dual_stream``).
 NOW = {"opening": "", "first_segment": "think_first", "first_think_tokens": 1, "think_first_tokens": 1}
 
 
@@ -238,9 +238,29 @@ def check_cancel_in_forward() -> dict:
     return {"cancel_in_forward": "ok", "cancel_in_audio": adapter.calls}
 
 
+def check_spoken_v2_edges() -> dict:
+    """SpokenText(spoken_v2=True) table rows, alignment colons, literal pipes, and long emphasis."""
+    def run_both(text: str, hold: int = 48) -> str:
+        s1 = SpokenText(hold, spoken_v2=True)
+        whole = s1.push(text) + s1.finish(drop_unclosed_double=True)
+        s2 = SpokenText(hold, spoken_v2=True)
+        by_char = "".join(s2.push(ch) for ch in text) + s2.finish(drop_unclosed_double=True)
+        assert whole == by_char, (text, whole, by_char)
+        return whole
+
+    assert run_both("答案是 |x| = 3。") == "答案是 |x| = 3。"
+    assert run_both("|-1| 等于 1") == "|-1| 等于 1"
+    assert run_both("| 苹果 | 3元 |\n|---|---|\n| 香蕉 | 5元 |") == "苹果，3元，香蕉，5元"
+    assert run_both("|Name|Value|\n|---|---|\n|Foo|Bar|") == "Name, Value, Foo, Bar"
+    assert run_both(":--- | ---:\nHello.") == "Hello."
+    assert run_both("***abc***.", hold=2) == "abc."
+    assert run_both("**abc**.", hold=2) == "abc."
+    return {"spoken_v2_edges": 7}
+
+
 def main() -> None:
     out = {**check_spelled_controls(), **check_nested_controls(), **check_short_answer(), **check_emphasis(),
-           **check_split_character(), **check_cancel_in_forward()}
+           **check_spoken_v2_edges(), **check_split_character(), **check_cancel_in_forward()}
     print("dual commit smoke: ok (scripted models)", out)
 
 

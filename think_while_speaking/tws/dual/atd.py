@@ -18,6 +18,8 @@ Server ticks and events become session events, in order:
 On ``reset()`` the client opens a fresh ``/v1/atd/session?sr=16000`` connection and sends 15 ms
 (240 samples) of leading silence so the server finishes its preroll lookahead immediately and
 every 5120-sample ``push`` returns its tick synchronously with exact ``playing`` alignment.
+Calling ``disconnect()`` closes the per-call WebSocket so ``realtime/atd_server`` frees its GPU
+slot between conversations while keeping the client ready for the next ``reset()``.
 """
 
 from __future__ import annotations
@@ -83,7 +85,10 @@ def _session_url(url: str) -> str:
 def _health_url(url: str) -> str:
     parts = urlsplit(url)
     scheme = "https" if parts.scheme == "wss" else "http"
-    return urlunsplit((scheme, parts.netloc, "/health", "", ""))
+    path = parts.path.rstrip("/")
+    suffix = "/v1/atd/session"
+    health_path = (path[: -len(suffix)] + "/health") if path.endswith(suffix) else "/health"
+    return urlunsplit((scheme, parts.netloc, health_path, "", ""))
 
 
 class ATDTurnTaking(TurnTakingAdapter):
@@ -116,11 +121,22 @@ class ATDTurnTaking(TurnTakingAdapter):
         self.run: list[float] = []
         self.ignoring = False
 
-    def _run(self, coro, timeout: float | None = None):
+    def _run(self, coro, timeout: float | None = None, *, invalidate_on_timeout: bool = True):
         if self._closed:
+            coro.close()
             raise RuntimeError("ATDTurnTaking is closed")
         fut = asyncio.run_coroutine_threadsafe(coro, self._loop)
-        return fut.result(timeout=self.timeout if timeout is None else timeout)
+        try:
+            return fut.result(timeout=self.timeout if timeout is None else timeout)
+        except BaseException:
+            fut.cancel()
+            if invalidate_on_timeout and not self._closed and self._loop.is_running():
+                drop = asyncio.run_coroutine_threadsafe(self._disconnect_ws(), self._loop)
+                try:
+                    drop.result(timeout=2.0)
+                except Exception:  # noqa: BLE001
+                    drop.cancel()
+            raise
 
     async def _ensure_http(self) -> aiohttp.ClientSession:
         if self._http is None or self._http.closed:
@@ -134,14 +150,30 @@ class ATDTurnTaking(TurnTakingAdapter):
                 raise RuntimeError(f"ATD server health HTTP {resp.status}: {(await resp.text())[:200]}")
             return await resp.json()
 
-    async def _reconnect(self) -> None:
-        if self._ws is not None and not self._ws.closed:
-            await self._ws.close()
-        http = await self._ensure_http()
-        self._ws = await http.ws_connect(_session_url(self.url), heartbeat=20, max_msg_size=2**24)
+    async def _disconnect_ws(self) -> None:
+        ws, self._ws = self._ws, None
         self._playing = False
-        # Feed 15 ms of leading silence so atd_server finishes run_preroll_tail immediately.
-        await self._ws.send_bytes(bytes(LOOKAHEAD_SAMPLES * 2))
+        if ws is not None and not ws.closed:
+            try:
+                await asyncio.wait_for(ws.close(), timeout=2.0)
+            except Exception:  # noqa: BLE001
+                pass
+
+    async def _reconnect(self) -> None:
+        await self._disconnect_ws()
+        http = await self._ensure_http()
+        ws = await asyncio.wait_for(
+            http.ws_connect(_session_url(self.url), heartbeat=20, max_msg_size=2**24),
+            timeout=min(self.timeout, 15.0),
+        )
+        try:
+            # Feed 15 ms of leading silence so atd_server finishes run_preroll_tail immediately.
+            await ws.send_bytes(bytes(LOOKAHEAD_SAMPLES * 2))
+        except BaseException:
+            await ws.close()
+            raise
+        self._ws = ws
+        self._playing = False
 
     async def _step_ws(self, pcm16: bytes, playing: bool) -> dict:
         if self._ws is None or self._ws.closed:
@@ -162,9 +194,13 @@ class ATDTurnTaking(TurnTakingAdapter):
                 return payload
 
     async def _shutdown_ws(self) -> None:
-        if self._ws is not None and not self._ws.closed:
-            await self._ws.close()
-        self._ws = None
+        current = asyncio.current_task()
+        pending = [t for t in asyncio.all_tasks(self._loop) if t is not current and not t.done()]
+        for t in pending:
+            t.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        await self._disconnect_ws()
         if self._http is not None and not self._http.closed:
             await self._http.close()
         self._http = None
@@ -172,7 +208,7 @@ class ATDTurnTaking(TurnTakingAdapter):
     def wait_ready(self) -> dict:
         """Verify that ``realtime/atd_server`` is reachable via ``/health``."""
         if self.ready is None:
-            self.ready = self._run(self._health())
+            self.ready = self._run(self._health(), invalidate_on_timeout=False)
         return self.ready
 
     def reset(self) -> dict:
@@ -180,6 +216,15 @@ class ATDTurnTaking(TurnTakingAdapter):
         self._clear()
         self._run(self._reconnect())
         return {"ok": True, "url": self.url}
+
+    def disconnect(self) -> None:
+        """Close the active per-call WebSocket so the server frees its slot between calls."""
+        if not self._closed and self._loop.is_running():
+            fut = asyncio.run_coroutine_threadsafe(self._disconnect_ws(), self._loop)
+            try:
+                fut.result(timeout=5.0)
+            except Exception:  # noqa: BLE001
+                fut.cancel()
 
     def _process_tick(self, t: float, playing: bool, tick: dict) -> list[Event]:
         token = str(tick.get("token", ""))
@@ -237,11 +282,14 @@ class ATDTurnTaking(TurnTakingAdapter):
     def close(self) -> None:
         if self._closed:
             return
-        try:
-            self._run(self._shutdown_ws(), timeout=5.0)
-        except Exception:  # noqa: BLE001 - shutting down
-            pass
         self._closed = True
-        self._loop.call_soon_threadsafe(self._loop.stop)
+        if self._loop.is_running():
+            fut = asyncio.run_coroutine_threadsafe(self._shutdown_ws(), self._loop)
+            try:
+                fut.result(timeout=5.0)
+            except Exception:  # noqa: BLE001
+                fut.cancel()
+            self._loop.call_soon_threadsafe(self._loop.stop)
         self._thread.join(timeout=5.0)
-        self._loop.close()
+        if not self._loop.is_running() and not self._loop.is_closed():
+            self._loop.close()

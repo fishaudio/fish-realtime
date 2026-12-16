@@ -1,29 +1,27 @@
-"""Realtime1-Mini behind an SGLang native ``/generate`` inference engine: sessions whose next
-tokens come from engine-side streams instead of local forwards.
+"""Realtime1-Mini behind an SGLang-compatible ``/generate`` inference engine: sessions whose next
+tokens come from engine-side SSE streams instead of local forwards.
 
 A ``RemoteSession`` holds its context as token ids plus the log-mel features of every audio run
 in it (an audio run is a ``<|audio_pad|>`` run of ``get_feat_extract_output_lengths(frames)``
 ids; the engine encodes the mels). ``feed`` only appends. The first ``choose`` after the context
 changed starts one streamed generation from the whole context (greedy, or the engine's sampling
-at ``temperature``); later ``choose`` calls read that stream ahead. While every id fed is the id
-the stream produced at that position the stream stays valid, so a session that only takes what
-it chose (Formulation, a final continuation) costs one engine request; feeding anything else (a
-fork's note, the answer so far, a restored snapshot) aborts it and the next ``choose`` starts
-over from the new context. Forks and snapshots copy the id list only. ``close`` aborts the
-stream (engine resources are released at once).
+at ``temperature``); later ``choose`` calls read that stream ahead. While every id fed matches
+what the stream produced at that position the stream stays valid; feeding anything else aborts it
+and the next ``choose`` starts over from the new context. Forks and snapshots copy the id list
+only. ``close`` cancels the stream task immediately and aborts the backend request by ``rid``.
 
-The engine applies no per-request token mask and returns no alternatives: ``choose`` returns
-what the stream produced, and the caller decides what a banned id means (``DualTurn._choose``).
-Every stream stops at the turn end and ``</think>``; a stream cut at ``max_new_tokens`` is
-continued by a new one from the context. A request the engine aborts is an error.
+Both incremental-delta and stock cumulative SGLang ``output_ids`` SSE payloads are supported:
+when ``meta_info.completion_tokens`` is present, incremental vs. cumulative framing is
+disambiguated explicitly and mismatched lengths raise an error.
 
-The adapter does text and audio front end only (tokenizer from the checkpoint, causal log-mel
-like the local runtime); it has no cache and no forward. Engine streams run on reader threads;
-everything else is called from one thread (the dual engine's worker).
+All HTTP requests reuse one ``aiohttp.ClientSession`` (HTTP keep-alive) on a dedicated background
+event-loop thread so aborting a stalled stream cancels its socket read immediately instead of
+waiting for the read timeout.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import threading
@@ -32,7 +30,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, Sequence
 
-import requests
+import aiohttp
 import torch
 
 from tws.model.adapter import AudioStream, ModelAdapter, Piece, SpecialTokens, TextPiece
@@ -41,6 +39,25 @@ from tws.model.audio import HOP, SAMPLE_RATE, CausalLogMel, get_feat_extract_out
 
 def audio_ids(frames: int) -> int:
     return int(get_feat_extract_output_lengths(frames))
+
+
+def extract_delta(existing: Sequence[int], out: Sequence[int], completion_tokens: int | None) -> list[int]:
+    """Extract newly generated token ids from either incremental or cumulative SGLang SSE frames."""
+    if not out:
+        return []
+    n_have, n_out = len(existing), len(out)
+    if completion_tokens is not None:
+        if n_have + n_out == completion_tokens:
+            return list(out)
+        if n_out == completion_tokens and n_out >= n_have and list(out[:n_have]) == list(existing):
+            return list(out[n_have:])
+        raise RuntimeError(
+            f"engine stream output_ids mismatch: len(output_ids)={n_out}, have={n_have}, "
+            f"completion_tokens={completion_tokens}"
+        )
+    if n_have and n_out > n_have and list(out[:n_have]) == list(existing):
+        return list(out[n_have:])
+    return list(out)
 
 
 class CheckpointText:
@@ -90,18 +107,20 @@ class MelStream(AudioStream):
 
 
 class Stream:
-    """One streamed ``/generate`` request; ids arrive on a reader thread."""
+    """One streamed ``/generate`` request running as an asyncio task on ``adapter._loop``."""
 
     def __init__(self, adapter: "RemoteAdapter", ids: list[int], audio: list[torch.Tensor], temperature: float,
                  max_new_tokens: int | None = None) -> None:
         self.adapter, self.rid = adapter, f"tws-{uuid.uuid4().hex}"
         self.ids: list[int] = []
         self.finished = False
-        self.ended_at: float | None = None  # time.monotonic() when the engine's stream ended (or failed)
-        self.length_cut = False  # ended at max_new_tokens: the context may continue in a new stream
+        self.ended_at: float | None = None
+        self.length_cut = False
         self.error: str | None = None
         self.aborted = False
         self.cond = threading.Condition()
+        self._done_ev = threading.Event()
+        self._task: asyncio.Task | None = None
         payload = {"rid": self.rid, "input_ids": ids, "stream": True,
                    "sampling_params": {"max_new_tokens": max_new_tokens or adapter.max_new_tokens,
                                        "temperature": float(temperature),
@@ -111,43 +130,67 @@ class Stream:
                 {"shape": list(f.shape), "dtype": "float32",
                  "data": base64.b64encode(f.float().contiguous().numpy().tobytes()).decode()} for f in audio]
         adapter.streams_started += 1
-        self.thread = threading.Thread(target=self._read, args=(payload,), daemon=True)
-        self.thread.start()
+        if adapter._closed:
+            self.finished, self.error = True, "adapter closed"
+            self._done_ev.set()
+        else:
+            adapter._schedule(self._start(payload))
 
-    def _read(self, payload: dict) -> None:
+    async def _start(self, payload: dict) -> None:
+        self._task = asyncio.create_task(self._read(payload))
+
+    async def _read(self, payload: dict) -> None:
         try:
             if self.aborted:
                 return
-            with requests.post(self.adapter.url + "/generate", json=payload, stream=True,
-                               timeout=self.adapter.timeout) as r:
-                r.raise_for_status()
-                for line in r.iter_lines(chunk_size=None):
-                    if self.aborted:  # an abort sent before the engine knew the rid is resent now
-                        self._post_abort()
+            http = await self.adapter._ensure_http()
+            timeout = aiohttp.ClientTimeout(total=None, sock_connect=10.0, sock_read=self.adapter.timeout)
+            async with http.post(self.adapter.url + "/generate", json=payload, timeout=timeout) as r:
+                if r.status != 200:
+                    body = (await r.text())[:300]
+                    raise RuntimeError(f"HTTP {r.status}: {body}")
+                buf = b""
+                async for chunk in r.content.iter_any():
+                    if self.aborted:
                         break
-                    if not line.startswith(b"data: ") or line == b"data: [DONE]":
-                        continue
-                    d = json.loads(line[6:])
-                    if "error" in d:
-                        raise RuntimeError(str(d["error"])[:500])
-                    finish = (d.get("meta_info") or {}).get("finish_reason") or {}
-                    if finish.get("type") == "abort" and not self.aborted:
-                        raise RuntimeError(f"engine aborted the request: {str(finish)[:500]}")
-                    with self.cond:
-                        self.ids += d.get("output_ids") or []
-                        self.length_cut = finish.get("type") == "length"
-                        self.cond.notify_all()
-        except Exception as e:  # reported to the reader of the stream
+                    buf += chunk
+                    while b"\n" in buf:
+                        raw_line, buf = buf.split(b"\n", 1)
+                        self._handle_line(raw_line.rstrip(b"\r"))
+                if buf and not self.aborted:
+                    self._handle_line(buf.rstrip(b"\r"))
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
             if not self.aborted:
                 self.error = f"{type(e).__name__}: {e}"
         finally:
             with self.cond:
                 self.finished, self.ended_at = True, time.monotonic()
                 self.cond.notify_all()
+            self._done_ev.set()
+
+    def _handle_line(self, line: bytes) -> None:
+        if not line.startswith(b"data: ") or line == b"data: [DONE]":
+            return
+        d = json.loads(line[6:])
+        if "error" in d:
+            raise RuntimeError(str(d["error"])[:500])
+        meta = d.get("meta_info") or {}
+        finish = meta.get("finish_reason") or {}
+        if finish.get("type") == "abort" and not self.aborted:
+            raise RuntimeError(f"engine aborted the request: {str(finish)[:500]}")
+        out = d.get("output_ids") or []
+        comp = meta.get("completion_tokens")
+        with self.cond:
+            delta = extract_delta(self.ids, out, comp if isinstance(comp, int) else None)
+            if delta:
+                self.ids += delta
+            self.length_cut = finish.get("type") == "length"
+            self.cond.notify_all()
 
     def get(self, i: int, check: Callable[[], None]) -> int | None:
-        """Id ``i`` of the stream, waiting for it; None if the stream ended before it (see
-        ``length_cut`` for why)."""
+        """Id ``i`` of the stream, waiting for it; None if the stream ended before it."""
         with self.cond:
             while len(self.ids) <= i and not self.finished:
                 self.cond.wait(0.005)
@@ -156,20 +199,35 @@ class Stream:
                 raise RuntimeError(f"engine stream failed: {self.error}")
             return self.ids[i] if i < len(self.ids) else None
 
-    def abort(self) -> None:
-        """Stop the request by rid; the engine ends its stream and the reader closes the
-        connection itself (closing it from here would wait on the reader's lock). If the engine
-        has not seen the rid yet, the reader resends the abort at the first chunk."""
-        if self.aborted:
-            return
-        self.aborted = True
-        if not self.finished:
-            self._post_abort()
+    def abort(self, join_timeout: float = 0.0) -> None:
+        """Cancel the local stream immediately and ask the engine to abort ``rid``."""
+        if not self.aborted:
+            self.aborted = True
+            with self.cond:
+                self.cond.notify_all()
+            self.adapter._schedule(self._abort_async())
+        if join_timeout > 0:
+            self._done_ev.wait(timeout=join_timeout)
 
-    def _post_abort(self) -> None:
+    async def _abort_async(self) -> None:
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+        await self._post_abort()
+
+    async def _post_abort(self) -> None:
         try:
-            requests.post(self.adapter.url + "/abort_request", json={"rid": self.rid}, timeout=5)
-        except requests.RequestException:
+            http = await self.adapter._ensure_http()
+            timeout = aiohttp.ClientTimeout(total=5.0, sock_connect=3.0)
+            for attempt in range(2):
+                async with http.post(self.adapter.url + "/abort_request", json={"rid": self.rid},
+                                     timeout=timeout) as r:
+                    if r.status < 400:
+                        return
+                    if r.status == 404 and attempt == 0:
+                        await asyncio.sleep(0.05)  # request may still be registering on the server
+                        continue
+                    return
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
             pass
 
 
@@ -208,8 +266,11 @@ class RemoteSession:
     def _append(self, ids: list[int]) -> None:
         for token in ids:
             s = self.stream
-            if s is not None and not (len(self.ids) - self.base < len(s.ids) and s.ids[len(self.ids) - self.base] == token):
-                self._invalidate()  # not what the stream produced (or not produced yet)
+            if s is not None:
+                with s.cond:
+                    matched = len(self.ids) - self.base < len(s.ids) and s.ids[len(self.ids) - self.base] == token
+                if not matched:
+                    self._invalidate()
             self.ids.append(token)
 
     def _invalidate(self) -> None:
@@ -241,8 +302,8 @@ class RemoteSession:
         stream = Stream(self.adapter, list(self.ids), list(self.audio), 0.0, max_new_tokens=1)
         try:
             return stream.get(0, check)
-        except BaseException:  # cancelled while waiting: release the request
-            stream.abort()
+        except BaseException:
+            stream.abort(join_timeout=1.0)
             raise
 
     def ready(self) -> int:
@@ -273,7 +334,7 @@ class RemoteSession:
 
     def close(self) -> None:
         if self.stream is not None:
-            self.stream.abort()
+            self.stream.abort(join_timeout=2.0)
             self.stream = None
 
     # ---- copies (ids only; the stream stays with this session)
@@ -292,7 +353,7 @@ class RemoteSession:
 
 
 class RemoteAdapter(ModelAdapter):
-    """Text and audio front end of ``text`` (``CheckpointText``, or a mock adapter in smokes) with
+    """Text and audio front end of ``text`` (``CheckpointText``, or a mock adapter in tests) with
     decoding on the engine at ``url``; sessions only (``new_session``), no cache or forward."""
 
     def __init__(self, url: str, text, max_new_tokens: int = 2048, timeout: float = 600.0) -> None:
@@ -305,6 +366,48 @@ class RemoteAdapter(ModelAdapter):
         self.token_to_id = getattr(text, "token_to_id", {})  # the mock's registered tokens
         self.unused_ids = getattr(text, "unused_ids", ())
         self.streams_started = self.restarts = 0
+        self._closed = False
+        self._http: aiohttp.ClientSession | None = None
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._loop.run_forever, name="remote-http", daemon=True)
+        self._thread.start()
+
+    async def _ensure_http(self) -> aiohttp.ClientSession:
+        if self._http is None or self._http.closed:
+            self._http = aiohttp.ClientSession()
+        return self._http
+
+    def _schedule(self, coro) -> None:
+        if not self._closed and self._loop.is_running():
+            asyncio.run_coroutine_threadsafe(coro, self._loop)
+        else:
+            coro.close()
+
+    async def _shutdown_async(self) -> None:
+        current = asyncio.current_task()
+        pending = [t for t in asyncio.all_tasks(self._loop) if t is not current and not t.done()]
+        for t in pending:
+            t.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        if self._http is not None and not self._http.closed:
+            await self._http.close()
+        self._http = None
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self._loop.is_running():
+            fut = asyncio.run_coroutine_threadsafe(self._shutdown_async(), self._loop)
+            try:
+                fut.result(timeout=5.0)
+            except Exception:  # noqa: BLE001
+                fut.cancel()
+            self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(timeout=5.0)
+        if not self._loop.is_running() and not self._loop.is_closed():
+            self._loop.close()
 
     @classmethod
     def connect(cls, url: str, checkpoint: str, **kw) -> "RemoteAdapter":
@@ -329,4 +432,3 @@ class RemoteAdapter(ModelAdapter):
         raise NotImplementedError("engine-backed adapter: decode through new_session(), no local cache or forward")
 
     new_cache = copy_cache = cache_length = extend = full_logits = register_tokens = save = _local_only
-

@@ -158,6 +158,10 @@ class SpeechWorker:
         self.synthesize, self.results = synthesize, results
         self.requests: queue.Queue = queue.Queue()
         self.cancelled: set[int] = set()
+        self._closed = False
+        self._active_lock = threading.Lock()
+        self._active_gen: int | None = None
+        self._active_stream = None
         self.thread = threading.Thread(target=self._run, name="speech", daemon=True)
         self.thread.start()
 
@@ -166,8 +170,19 @@ class SpeechWorker:
 
     def cancel(self, generation: int) -> None:
         self.cancelled.add(generation)
+        with self._active_lock:
+            stream = self._active_stream if self._active_gen == generation else None
+        if stream is not None and hasattr(stream, "abort"):
+            stream.abort()
 
     def close(self) -> None:
+        with self._active_lock:
+            self._closed = True
+            stream = self._active_stream
+            if self._active_gen is not None:
+                self.cancelled.add(self._active_gen)
+        if stream is not None and hasattr(stream, "abort"):
+            stream.abort()
         self.requests.put(None)
 
     def join(self, timeout: float | None = None) -> None:
@@ -183,6 +198,11 @@ class SpeechWorker:
                 out = self.synthesize(text)
                 whole = isinstance(out, np.ndarray)  # already synthesized: delivered whatever happens
                 pieces = iter([out]) if whole else iter(out)
+                with self._active_lock:
+                    self._active_gen, self._active_stream = generation, out
+                    abort_now = self._closed or generation in self.cancelled
+                if abort_now and hasattr(out, "abort"):
+                    out.abort()
                 try:
                     while whole or generation not in self.cancelled:  # a stream: checked before every read
                         try:
@@ -194,24 +214,14 @@ class SpeechWorker:
                             samples += piece.size
                             self.results.put((generation, segment_id, piece, "", False))
                 finally:
+                    with self._active_lock:
+                        self._active_gen, self._active_stream = None, None
                     getattr(pieces, "close", lambda: None)()  # a stream cut short closes its request
                 if samples == 0 and generation not in self.cancelled:
                     error = "empty audio"
             except Exception as e:  # the generation fails; the session goes on
                 error = f"{type(e).__name__}: {e}"
             self.results.put((generation, segment_id, None, error, True))
-
-
-def api_speech(tts) -> Callable[[str], np.ndarray]:
-    """Real synthesis through ``SpeechAPITTS`` (16 kHz mono PCM)."""
-
-    def synthesize(text: str) -> np.ndarray:
-        path, _ = tts.synthesize(text)
-        pcm, rate = sf.read(path, dtype="float32")
-        assert rate == RATE, rate
-        return pcm
-
-    return synthesize
 
 
 class MockSpeech:

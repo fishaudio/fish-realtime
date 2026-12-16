@@ -4,25 +4,19 @@ its fork closes the thinking with, ``dual.pace``).
 The processor removes a fixed set of written formats from the answer stream before the
 text is committed (sent to TTS, recorded in the ledger, and fed back as the answer prefix):
 
-- emphasis delimiter runs (``*``, ``_``), paired by CommonMark flanking rules with the
-  same local exceptions as the data filter: ``2**3`` / ``x*y`` are operators and an
-  ``_`` inside an ASCII identifier (``snake_case``) is part of the word;
+- emphasis delimiter runs (``*``, ``_``), paired by CommonMark flanking rules with local
+  exceptions: ``2**3`` / ``x*y`` are operators and an ``_`` inside an ASCII identifier
+  (``snake_case``) is part of the word;
 - a heading ``#`` or a list marker (``- ``, ``* ``, ``+ ``, ``1. ``) at the start of a line;
+- Markdown tables (with ``spoken_v2=True``): separator lines (``|---|---|`` / ``:--- | ---:``)
+  are dropped and pipe-delimited table rows (both spaced ``| A | B |`` and compact ``|A|B|``)
+  have their cell pipes replaced by natural spoken pauses, while literal pipes outside table
+  rows (such as math absolute values ``|x| = 3`` or ``|-3|=3``) are preserved;
 - inline-code backticks;
 - line breaks, which become a pause (or nothing after punctuation).
 
 Spoken math's ``SPACE`` marks pass through untouched and count for nothing here: not as a
 character around a run, before a pause or at a line start, nor toward ``hold_chars``.
-
-Text arrives in pieces (one answer segment at a time), so a delimiter at the end of a
-piece waits for its next character, and text after an opening run is held until a closing
-run arrives. Runs pair as in CommonMark's emphasis algorithm: a closer consumes up to two
-characters at a time from the nearest opener of the same character (rule of three
-included), so one run can close several levels (``**a *b***``), and runs left between a
-pair stay literal. Emphasis may span sentence stops and single line breaks; held text is
-released literally (unmatched runs kept) only at a paragraph break or a block marker
-(where CommonMark emphasis ends), when it grows past ``hold_chars``, or when the answer
-finishes. ``tail`` is the raw text received but not yet released.
 """
 
 from __future__ import annotations
@@ -38,7 +32,10 @@ ASCII_ALNUM = re.compile(r"[A-Za-z0-9]")
 LINE_MARKER = re.compile(r"[ \t]*(?:#{1,6}[ \t]+|[-*+][ \t]+|\d{1,3}[.)][ \t]+)")
 MARKER_START = re.compile(r"[ \t]*(?:#{1,6}|[-*+]|\d{1,3}[.)]?)?")  # a prefix that may still become a marker
 TABLE_SEP_RE = re.compile(r"^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)+\|?[ \t]*$")
-TABLE_SEP_PREFIX_RE = re.compile(r"^[ \t]*\|?[ \t]*[:\-| \t]*[-|][:\-| \t]*$")
+TABLE_SEP_PREFIX_RE = re.compile(r"^[ \t]*\|?[ \t]*[:\-| \t]+$")
+TABLE_ROW_RE = re.compile(r"^[ \t]*\|(?:[^|\n]*\|){2,}[ \t]*$")
+TABLE_ROW_START_RE = re.compile(r"^[ \t]*\|(?!>)")
+TABLE_ROW_LOOKAHEAD = 160
 NO_PAUSE_AFTER = set("，。！？；：、")
 SPACE_AFTER = set(",.!?;:")
 
@@ -51,14 +48,16 @@ class SpokenText:
     def __init__(self, hold_chars: int = 48, *, spoken_v2: bool = False) -> None:
         self.hold_chars = hold_chars
         self.spoken_v2 = spoken_v2
-        self._dropped_doubles: list[str] = []
+        self._dropped_doubles: list[list] = []  # [delimiter_char, remaining_len]
         self.raw = ""  # received, not yet examined
         self.prev = "\n"  # last raw character examined (flanking context)
         self.line_start = True
+        self.in_table_row = False
         self.held = ""  # processed text after an opening run, waiting for the closer
         self.held_raw = ""  # the raw text that produced ``held``
         self.opens: list[list] = []  # [delimiter, remaining, original length, both-flanking, position in held]
         self.last = ""  # last processed character (emitted or held)
+        self.last_nonspace = ""  # last non-whitespace processed character
         self._out: list[str] = []
 
     @property
@@ -86,6 +85,9 @@ class SpokenText:
     def _take(self, raw: str, text: str) -> None:
         if text and text != SPACE:
             self.last = text[-1]
+            stripped = text.replace(SPACE, "").rstrip()
+            if stripped:
+                self.last_nonspace = stripped[-1]
         if self.opens:
             self.held += text
             self.held_raw += raw
@@ -104,17 +106,18 @@ class SpokenText:
         if drop_double and self.spoken_v2:
             for ch, n, _, _, _ in self.opens:
                 if n >= 2:
-                    self._dropped_doubles.append(ch)
+                    self._dropped_doubles.append([ch, n])
         self._restore(self.opens, drop_double=drop_double)
         self._out.append(self.held)
         self.opens, self.held, self.held_raw = [], "", ""
 
-    def _separator(self) -> str:
-        if not self.last or self.last.isspace() or self.last in NO_PAUSE_AFTER:
+    def _separator(self, *, ignore_space: bool = False) -> str:
+        ch = self.last_nonspace if ignore_space else self.last
+        if not ch or ch.isspace() or ch in NO_PAUSE_AFTER:
             return ""
-        if self.last in SPACE_AFTER:
+        if ch in SPACE_AFTER:
             return " "
-        return ", " if self.last.isascii() else "，"
+        return ", " if ch.isascii() else "，"
 
     def _delimiter(self, run: str, after: str) -> None:
         ch, before = run[0], self.prev
@@ -143,16 +146,20 @@ class SpokenText:
             del self.opens[k + 1:]
             if not opener[1]:
                 self.opens.pop()
-        if self.spoken_v2 and right and left_over >= 2 and not self.opens and self._dropped_doubles and self._dropped_doubles[-1] == ch:
-            left_over -= 2
-            self._dropped_doubles.pop()
+        if self.spoken_v2 and right and left_over and not self.opens:
+            while left_over and self._dropped_doubles and self._dropped_doubles[-1][0] == ch:
+                use = min(left_over, self._dropped_doubles[-1][1])
+                left_over -= use
+                self._dropped_doubles[-1][1] -= use
+                if self._dropped_doubles[-1][1] == 0:
+                    self._dropped_doubles.pop()
         if had_opens or (left and left_over):
             self.held_raw += run
         if left and left_over:
             self.opens.append([ch, left_over, len(run), both, len(self.held)])
         elif left_over:  # an unmatched closer, or a run that can do neither: literal
             self.held += ch * left_over
-            self.last = ch
+            self.last = self.last_nonspace = ch
         if not self.opens:
             self._out.append(self.held)
             self.held, self.held_raw = "", ""
@@ -165,6 +172,7 @@ class SpokenText:
                 i += 1
                 continue
             if self.line_start:
+                self.in_table_row = False
                 if self.spoken_v2:
                     nl = s.find("\n", i)
                     if nl != -1 or final:
@@ -177,8 +185,26 @@ class SpokenText:
                             self._take(s[i:end_i], "")
                             self.prev, self.line_start, i = "\n", True, end_i
                             continue
-                    elif TABLE_SEP_PREFIX_RE.match(s[i:]):
-                        break
+                        if TABLE_ROW_RE.match(line_seg):
+                            if self.opens:
+                                self._give_up(drop_double=True)
+                            self._dropped_doubles.clear()
+                            j = i
+                            while j < len(s) and s[j] in " \t":
+                                j += 1
+                            j += 1  # consume leading '|'
+                            while j < len(s) and s[j] in " \t":
+                                j += 1
+                            self._take(s[i:j], "")
+                            self.in_table_row = True
+                            self.prev, self.line_start, i = "|", False, j
+                            continue
+                    else:
+                        rem = s[i:]
+                        if TABLE_SEP_PREFIX_RE.match(rem):
+                            break
+                        if TABLE_ROW_START_RE.match(rem) and len(rem) < TABLE_ROW_LOOKAHEAD:
+                            break
                 m = LINE_MARKER.match(s, i)
                 if m:
                     if self.opens:  # a block marker ends the paragraph, and emphasis with it
@@ -187,40 +213,43 @@ class SpokenText:
                     self._take(m.group(), "")
                     self.prev, self.line_start, i = m.group()[-1], False, m.end()
                     continue
-                if self.spoken_v2 and s[i] == "|":
-                    if i + 1 == len(s) and not final:
-                        break
-                    if i + 1 == len(s) or s[i + 1] in " \t\n":
-                        self._take("|", "")
-                        self.prev, self.line_start, i = "|", False, i + 1
-                        continue
                 p = MARKER_START.match(s, i)
                 if p and p.end() == len(s) and not final:
                     break  # indentation, "#", "1." or "-" at the end of the piece: wait for more
                 self.line_start = False
             ch = s[i]
-            if self.spoken_v2 and ch == "|":
-                if self.prev == "<":
-                    self._take("|", "|")
-                    self.prev, i = "|", i + 1
+            if self.in_table_row:
+                # Consume optional spaces before a table cell pipe so pauses attach cleanly to the cell text.
+                if ch in " \t":
+                    j = i
+                    while j < len(s) and s[j] in " \t":
+                        j += 1
+                    if j == len(s) and not final:
+                        break
+                    if j < len(s) and s[j] == "|":
+                        k = j + 1
+                        while k < len(s) and s[k] in " \t":
+                            k += 1
+                        if k == len(s) and not final:
+                            break
+                        is_eol = (k == len(s) or s[k] == "\n")
+                        self._take(s[i:k], "" if is_eol else self._separator(ignore_space=True))
+                        if is_eol:
+                            self.in_table_row = False
+                        self.prev, i = "|", k
+                        continue
+                elif ch == "|":
+                    k = i + 1
+                    while k < len(s) and s[k] in " \t":
+                        k += 1
+                    if k == len(s) and not final:
+                        break
+                    is_eol = (k == len(s) or s[k] == "\n")
+                    self._take(s[i:k], "" if is_eol else self._separator(ignore_space=True))
+                    if is_eol:
+                        self.in_table_row = False
+                    self.prev, i = "|", k
                     continue
-                j = i + 1
-                while j < len(s) and s[j] in " \t":
-                    j += 1
-                if j == len(s) and not final:
-                    break
-                if i + 1 < len(s) and s[i + 1] == ">":
-                    self._take("|", "|")
-                    self.prev, i = "|", i + 1
-                    continue
-                is_eol = (j == len(s) or s[j] == "\n")
-                if self.prev in " \t" or j > i + 1 or is_eol:
-                    self._take(s[i:j], "" if is_eol else self._separator())
-                    self.prev, i = "|", j
-                    continue
-                self._take("|", "|")
-                self.prev, i = "|", i + 1
-                continue
             if ch == "\n":
                 j = i
                 while j < len(s) and s[j] in "\n \t":
@@ -232,6 +261,7 @@ class SpokenText:
                 if s[i:j].count("\n") > 1:
                     self._dropped_doubles.clear()
                 self._take(s[i:j], self._separator())
+                self.in_table_row = False
                 self.prev, self.line_start, i = "\n", True, j
                 continue
             if ch == "`":

@@ -78,8 +78,11 @@ def run_wav(adapter, config, speech, audio: np.ndarray, out: Path, atd: ATDTurnT
         atd.answering = live.replying
     clips = [Clip(np.asarray(audio, dtype=np.float32), at=0.32)]
     if barge_audio is not None:
-        clips.append(Clip(np.asarray(barge_audio, dtype=np.float32),
-                          when=lambda: live.player.consumed.get(1, 0.0) >= barge_after))
+        clips.append(Clip(
+            np.asarray(barge_audio, dtype=np.float32),
+            when=lambda: (live.active is not None and live.active != live.draft
+                          and live.player.consumed.get(live.active, 0.0) >= barge_after),
+        ))
     until = live.run(FileMic(clips), max_seconds=180.0)
     report = live.save(out, until)
     times = {g: turn_latency(live.events, report["spans"], g) for g in report["turns"]}
@@ -92,17 +95,18 @@ def run_wav(adapter, config, speech, audio: np.ndarray, out: Path, atd: ATDTurnT
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--engine", required=True, help="SGLang server URL exposing /generate")
+    parser.add_argument("--engine", default="", help="SGLang-compatible server URL exposing /generate")
+    parser.add_argument("--mock", action="store_true", help="run locally on CPU with MockAdapter and silent audio")
     parser.add_argument("--checkpoint", default=os.environ.get("TWS_MODEL", "fishaudio/realtime1-mini-thinker"),
                         help="Hugging Face repo ID or local checkpoint directory")
-    parser.add_argument("--wav", required=True, help="Path to user question audio file (any soundfile format)")
+    parser.add_argument("--wav", default="", help="Path to user question audio file (optional with --mock)")
     parser.add_argument("--barge-wav", default="", help="Optional barge-in audio file replayed mid-answer")
     parser.add_argument("--out", required=True, help="Output directory for conversation.wav and logs")
     parser.add_argument("--max-think", type=int, default=8192)
     parser.add_argument("--turn-taking", choices=["atd", "vad"], default="vad")
     parser.add_argument("--atd-url", default=os.environ.get("ATD_URL", DEFAULT_ATD_URL))
     parser.add_argument("--tts", choices=["server", "fish", "silent"], default="server",
-                        help="server: /v1/audio/speech (s2-pro); fish: Fish Audio /v1/tts; silent: no TTS")
+                        help="server: local /v1/audio/speech (s2-pro); fish: hosted Fish Audio /v1/tts; silent: no TTS")
     parser.add_argument("--tts-url", default="")
     parser.add_argument("--tts-model", default="")
     parser.add_argument("--tts-key-env", default="FISH_API_KEY")
@@ -111,14 +115,27 @@ def main() -> None:
     parser.add_argument("--voice-text", default="")
     args = parser.parse_args()
 
-    audio = load_audio(args.wav).numpy()
+    if args.wav:
+        audio = load_audio(args.wav).numpy()
+    elif args.mock:
+        audio = (0.1 * np.sin(np.arange(RATE) * 2 * np.pi * 440 / RATE)).astype(np.float32)
+    else:
+        raise SystemExit("Pass --wav PATH (or --mock for a synthetic CPU demo).")
     barge = load_audio(args.barge_wav).numpy() if args.barge_wav else None
-    atd = ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
-    adapter = RemoteAdapter.connect(args.engine, args.checkpoint, max_new_tokens=max(2048, args.max_think + 1))
-    config = load_dual(max_think_tokens=args.max_think, **ENGINE)
-    speech = silent_speech() if args.tts == "silent" else build_tts(
-        args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text, args.tts_key_env, args.fish_key_file
-    )
+    if args.mock:
+        from tws.model.mock import MockAdapter
+        atd, adapter = None, MockAdapter()
+        config = load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
+        speech = silent_speech(0.02)
+    else:
+        if not args.engine:
+            raise SystemExit("Pass --engine URL (or --mock for a local CPU demo without a model server).")
+        atd = ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
+        adapter = RemoteAdapter.connect(args.engine, args.checkpoint, max_new_tokens=max(2048, args.max_think + 1))
+        config = load_dual(max_think_tokens=args.max_think, **ENGINE)
+        speech = silent_speech() if args.tts == "silent" else build_tts(
+            args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text, args.tts_key_env, args.fish_key_file
+        )
 
     warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
     if atd is not None:
@@ -130,6 +147,8 @@ def main() -> None:
             atd.close()
         if hasattr(speech, "close"):
             speech.close()
+        if hasattr(adapter, "close"):
+            adapter.close()
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 

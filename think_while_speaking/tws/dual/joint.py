@@ -2,7 +2,7 @@
 
 Modes (``DualConfig.joint``):
 
-- ``serial``: A alone; F does not move during the call (the M7 schedule);
+- ``serial``: A alone; F does not move during the call (used by engine-backed adapters);
 - ``interleave``: one A token, then one F token, each its own batch-1 forward;
 - ``batch``: one A token and one F token in one batch-2 forward (``extend_pair``).
 

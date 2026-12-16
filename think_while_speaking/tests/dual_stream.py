@@ -6,7 +6,7 @@ opening (the first segment cut early, no turn end before anything is said), cont
 building, the one-feed prefill, segment boundaries, the final-continuation hook, the
 spoken-text processor across segments, and the rule routing. Evidence comes from scripted
 models only. The live loop (worker thread, synthesis, playback,
-cancellation) is covered by ``smoke.dual_live``.
+cancellation) is covered by ``tests.dual_live``.
 
 The scripted thinker reasons through numbered steps and, when speaking, reports the latest
 step visible in its context, so a step written after an earlier segment and spoken later
@@ -298,7 +298,7 @@ def check_opening_is_not_an_answer() -> dict:
 
 def check_first_segment() -> dict:
     """Without a fixed opening A opens with a generated opener before any thought, sealed as
-    the opening (the cut rules themselves: ``smoke.dual_joint``)."""
+    the opening (the cut rules themselves: ``tests.dual_joint``)."""
     turn = drive(ScriptedThinker(), config(opening=""))
     first = turn.calls[0]
     assert first.kind == "opener" and first.think_tokens == 0 and first.text and first.reason == "speak_first", \

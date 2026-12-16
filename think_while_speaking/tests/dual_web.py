@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -50,7 +51,7 @@ class FakeClock:
 
 
 class FakeATD:
-    """Only what the service touches: ``reset`` (logged, to check the order) and ``ticks``."""
+    """Only what the service touches: ``reset`` / ``disconnect`` (logged) and ``ticks``."""
 
     def __init__(self, log: list) -> None:
         self.log, self.ticks = log, []
@@ -58,6 +59,9 @@ class FakeATD:
     def reset(self) -> None:
         self.log.append("reset")
         self.ticks = [{"t": 0.32, "fake": True}]
+
+    def disconnect(self) -> None:
+        self.log.append("disconnect")
 
 
 class FakeBrowser:
@@ -283,7 +287,7 @@ async def conversations(base: str, service: VoiceService, order: list, holder: d
         held = list((service.saved[4] / "tts").glob("1-*.wav"))
         assert held, "draft audio kept in the record"
         out["draft"] = {"held_segments": len(held)}
-    assert order == ["reset", "session"] * 5, order  # the turn taking is reset before every new session
+    assert order == ["reset", "session", "disconnect"] * 5, order  # reset before and disconnect after every session
     return out
 
 
@@ -345,6 +349,8 @@ def check_page() -> dict:
     script = html.split("<script>")[1].split("</script>")[0]
     worklets = [w.replace("${PACKET}", "1280") for w in re.findall(r"= `(class \w+ extends AudioWorkletProcessor.*?)`;", script, re.S)]
     assert len(worklets) == 2, len(worklets)
+    if shutil.which("node") is None:
+        return {"page": "skipped: node not installed"}
     with tempfile.TemporaryDirectory() as d:
         for i, code in enumerate([script, *worklets]):
             path = Path(d) / f"part{i}.js"
@@ -393,6 +399,15 @@ class FailingATD(FakeATD):
         raise RuntimeError("scripted reset failure")
 
 
+class SlowResetATD(FakeATD):
+    def __init__(self, release: threading.Event) -> None:
+        super().__init__([])
+        self.release = release
+
+    def reset(self) -> None:
+        self.release.wait(5.0)
+
+
 async def local(service: VoiceService) -> tuple[web.AppRunner, str]:
     runner = web.AppRunner(make_app(service))
     await runner.setup()
@@ -401,16 +416,27 @@ async def local(service: VoiceService) -> tuple[web.AppRunner, str]:
 
 
 async def broken_paths(root: str) -> dict:
-    """A failed turn-taking reset; a session still closing after the join timeout (it stopped on a
-    stall while the browser stayed connected); a turn-taking call that never returns (the supervisor
-    ends the session on lagging, the browser still uploading): each leaves the service broken,
-    refusing the next browser, with a record written."""
+    """Fast ATD reset failure keeps service idle; reset timeout, stuck join, and blocked turn-taking
+    leave the service broken, refusing the next browser, with a record written."""
     out = {}
+    # Fast failure on ATD reset: client gets end(reset_failed), service stays idle for retry
+    fast_svc = VoiceService(lambda *a: None, FailingATD([]), f"{root}/fast_reset")
+    runner, base = await local(fast_svc)
+    try:
+        async with aiohttp.ClientSession() as http:
+            b = await FakeBrowser(base + "/ws").start(http)
+            await asyncio.wait_for(b.closed.wait(), 10)
+            assert b.messages[-1]["type"] == "end" and b.messages[-1]["reason"] == "reset_failed", b.messages
+            await b.until(lambda: fast_svc.state == "idle", what="fast reset slot released")
+        out["fast_reset"] = "idle (recoverable)"
+    finally:
+        await runner.cleanup()
+
     for name in ("reset", "stuck", "blocked"):
         release = threading.Event()
         holder: dict = {"stuck": 5.0} if name == "stuck" else {"block": release}
-        service = VoiceService(lambda *a: None, FailingATD([]), f"{root}/{name}") if name == "reset" else \
-            mock_service(f"{root}/{name}", [], holder, join_timeout=1.0)
+        service = VoiceService(lambda *a: None, SlowResetATD(release), f"{root}/{name}", reset_timeout=0.05) \
+            if name == "reset" else mock_service(f"{root}/{name}", [], holder, join_timeout=1.0)
         runner, base = await local(service)
         try:
             async with aiohttp.ClientSession() as http:

@@ -1,6 +1,6 @@
 """Live dual-stream smoke: worker thread, synthesis, PCM playback, turn taking and cancellation.
 
-Runs ``LiveSession`` with the scripted thinker of ``smoke.dual_stream`` (each forward costs
+Runs ``LiveSession`` with the scripted thinker of ``tests.dual_stream`` (each forward costs
 a little wall time), a mock synthesizer (seeded delays, tone audio) and a clock running ten
 times faster than wall time. Ordering that matters is driven by event conditions (playback
 started, a generation ended), not by timing. Evidence here is from mock components only.

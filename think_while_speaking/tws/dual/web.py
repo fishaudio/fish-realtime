@@ -108,6 +108,7 @@ class _Conversation:
     sent: int = 0  # session events already pushed
     until: float | None = None
     error: str = ""
+    start_error: str = ""  # transient start failure (service stays idle)
 
 
 class VoiceService:
@@ -174,8 +175,12 @@ class VoiceService:
         if self.atd is not None:
             try:  # on a timeout the reset may still run: never hand that turn taking to anyone
                 await asyncio.wait_for(asyncio.to_thread(self.atd.reset), self.reset_timeout)
-            except BaseException as e:
-                self._break(f"turn-taking reset failed: {type(e).__name__}: {e}")
+            except asyncio.TimeoutError as e:
+                self._break(f"turn-taking reset timed out after {self.reset_timeout:.0f} s")
+                c.error = traceback.format_exc()[-4000:]
+                return False
+            except Exception as e:  # fast failure (refused / 503 / restart): keep service idle for retry
+                c.start_error = f"turn-taking reset failed: {type(e).__name__}: {e}"
                 c.error = traceback.format_exc()[-4000:]
                 return False
         if self.closing:
@@ -305,7 +310,12 @@ class VoiceService:
                 self._break(f"conversation {c.id} did not stop within {self.join_timeout:.0f} s")
         stopped = c.thread is None or not c.thread.is_alive()
         await self._close_stt(c)
-        if c.live is not None or self.state == "broken":  # skip empty record if shutdown intervened before start
+        if stopped and self.atd is not None and hasattr(self.atd, "disconnect"):
+            try:  # release per-conversation ATD server slot immediately between calls
+                await asyncio.to_thread(self.atd.disconnect)
+            except Exception:
+                pass
+        if c.live is not None or self.state == "broken" or c.start_error:
             try:
                 await asyncio.to_thread(self._save, c, stopped)
             except Exception:
@@ -313,6 +323,8 @@ class VoiceService:
         try:
             if self.state == "broken":
                 await c.conn.send_json({"type": "broken", "reason": self.broken_reason})
+            elif c.start_error:
+                await c.conn.send_json({"type": "end", "reason": "reset_failed", "detail": c.start_error})
             elif c.live is None and self.closing:
                 await c.conn.send_json({"type": "offline"})
             await c.conn.close()
@@ -388,35 +400,48 @@ def make_app(service: VoiceService) -> web.Application:
     return app
 
 
-def real_service(args) -> VoiceService:
-    """Realtime1-Mini on SGLang ``/generate``, ``realtime/atd_server`` (or VAD), and streaming TTS."""
+def real_service(args) -> tuple[VoiceService, list]:
+    """Build ``VoiceService`` from CLI args (``--mock`` for local CPU preview, or SGLang ``--engine``)."""
     from tws.dual.atd import ATDTurnTaking
     from tws.dual.config import ENGINE, load_dual
-    from tws.dual.demo import warm_up
+    from tws.dual.demo import silent_speech, warm_up
     from tws.dual.fish_tts import build_tts
+    from tws.model.mock import MockAdapter
     from tws.model.remote import RemoteAdapter
 
-    atd = ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
-    adapter = RemoteAdapter.connect(args.engine, args.checkpoint, max_new_tokens=max(2048, args.max_think + 1))
-    config = load_dual(max_think_tokens=args.max_think, **ENGINE)
-    speech = build_tts(args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text,
-                       args.tts_key_env, args.fish_key_file)
-    warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
-    if atd is not None:
-        atd.wait_ready()
+    closables: list = []
+    if args.mock:
+        atd, adapter = None, MockAdapter()
+        config = load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
+        speech = silent_speech(0.05)
+        model_name, speech_name = "mock", "silent"
+    else:
+        if not args.engine:
+            raise SystemExit("Pass --engine URL (or --mock for a local CPU demo without a model server).")
+        atd = ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
+        adapter = RemoteAdapter.connect(args.engine, args.checkpoint, max_new_tokens=max(2048, args.max_think + 1))
+        config = load_dual(max_think_tokens=args.max_think, **ENGINE)
+        speech = build_tts(args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text,
+                           args.tts_key_env, args.fish_key_file)
+        closables.extend(x for x in (atd, speech, adapter) if x is not None)
+        warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
+        if atd is not None:
+            atd.wait_ready()
+        model_name, speech_name = Path(args.checkpoint.rstrip("/")).name, speech.name
 
     def new_session(clock: Clock, player_factory) -> LiveSession:
-        live = LiveSession(adapter, config, speech, clock, turntaking=atd, player_factory=player_factory)
+        live = LiveSession(adapter, config, speech, clock, turntaking=atd,
+                           record=args.record, player_factory=player_factory)
         if atd is not None:
             atd.answering = live.replying
         return live
 
-    info = {"model": Path(args.checkpoint.rstrip("/")).name, "speech": speech.name,
+    info = {"model": model_name, "speech": speech_name,
             "turn_taking": "Realtime1-Mini-ATD" if atd is not None else "Energy VAD",
             "transcript": "Fish 实时转写" if args.stt else "关闭",
             "opening": config.opening, "think_mode": config.think_mode}
     stt = (lambda on_text: FishStt(args.fish_key_file, on_text, key_env=args.tts_key_env)) if args.stt else None
-    return VoiceService(new_session, atd, args.out_root, info, stt_factory=stt)
+    return VoiceService(new_session, atd, args.out_root, info, stt_factory=stt), closables
 
 
 async def serve_forever(service: VoiceService, host: str, port: int) -> None:
@@ -441,30 +466,28 @@ def main() -> None:
     from tws.dual.atd import DEFAULT_ATD_URL
 
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--engine", required=True, help="SGLang server URL exposing /generate")
+    p.add_argument("--engine", default="", help="SGLang-compatible server URL exposing /generate")
+    p.add_argument("--mock", action="store_true", help="run locally on CPU with MockAdapter and silent audio")
     p.add_argument("--checkpoint", default=os.environ.get("TWS_MODEL", "fishaudio/realtime1-mini-thinker"))
     p.add_argument("--turn-taking", choices=["atd", "vad"], default="atd")
     p.add_argument("--atd-url", default=os.environ.get("ATD_URL", DEFAULT_ATD_URL))
     p.add_argument("--max-think", type=int, default=8192)
-    p.add_argument("--tts", choices=["server", "fish"], default="server",
-                   help="server: /v1/audio/speech (s2-pro); fish: Fish Audio /v1/tts")
-    p.add_argument("--tts-url", default="", help="default: http://127.0.0.1:8091/v1 (server) or https://api.fish.audio")
-    p.add_argument("--tts-model", default="", help="default: fishaudio/s2-pro (server) or s2-pro (fish)")
+    p.add_argument("--tts", choices=["server", "fish"], default="server")
+    for flag in ("--tts-url", "--tts-model", "--fish-key-file", "--voice", "--voice-text"):
+        p.add_argument(flag, default="")
     p.add_argument("--tts-key-env", default="FISH_API_KEY")
-    p.add_argument("--fish-key-file", default="")
-    p.add_argument("--voice", default="", help="server: ref clip (default ../realtime/voices/agent.wav); fish: voice id")
-    p.add_argument("--voice-text", default="", help="server: transcript of --voice (default: adjacent .txt)")
     p.add_argument("--stt", action="store_true", help="enable live user STT transcript via Fish Audio ASR")
+    p.add_argument("--no-record", dest="record", action="store_false", help="skip recording audio to disk")
     p.add_argument("--out-root", default=OUT_ROOT)
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
     args = p.parse_args()
-    service = real_service(args)
+    service, closables = real_service(args)
     try:
         asyncio.run(serve_forever(service, args.host, args.port))
     finally:
-        if service.atd is not None:
-            service.atd.close()
+        for obj in closables:
+            getattr(obj, "close", lambda: None)()
 
 
 if __name__ == "__main__":

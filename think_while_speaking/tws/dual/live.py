@@ -204,7 +204,7 @@ class LiveSession:
         finally:
             self.engine.close()
             self.speech.close()
-            self.speech.join()
+            self.speech.join(timeout=5.0)
             while self.tts is not None:  # synthesized but never taken: archived only, never played
                 try:
                     g, segment_id, pcm, _, _ = self.results.get_nowait()
@@ -442,7 +442,8 @@ class LiveSession:
     def save(self, out: str | Path, until: float) -> dict:
         out = Path(out)
         out.mkdir(parents=True, exist_ok=True)
-        self.timeline.save(str(out / "conversation.wav"), max(until, self.player.cursor))
+        if self.timeline.record:
+            self.timeline.save(str(out / "conversation.wav"), max(until, self.player.cursor))
         if self.tts:
             (out / "tts").mkdir(exist_ok=True)
             for (g, segment_id), pieces in sorted(self.tts.items()):

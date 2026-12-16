@@ -1,7 +1,7 @@
 """Lifecycle smoke of the live dual-stream session: cancellation boundaries of streamed audio,
 and drafts, listening ahead and cached user audio around withdrawals and backchannels.
 
-Same scripted model, mock synthesis and fast clock as ``smoke.dual_live`` (its helpers are
+Same scripted model, mock synthesis and fast clock as ``tests.dual_live`` (its helpers are
 reused); evidence from mock components only. Each check is a case an earlier round got wrong:
 
 - a streamed segment whose audio stalled after its first piece played, then a barge-in: it
