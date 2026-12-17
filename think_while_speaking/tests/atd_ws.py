@@ -355,8 +355,10 @@ def check_r3_lifecycle_and_browser_intervals() -> dict:
     from tws.model.openai_chat import OpenAIChatAdapter
     from tests.dual_stream import ScriptedThinker
 
-    # 1. Immediate tts.stream() + tts.close() unblocks next(stream) with error instead of hanging
+    # 1. Immediate tts.stream() + tts.close() unblocks next(stream) with error instead of hanging,
+    #    and default FishStreamTTS pins a non-empty reference_id so s2-pro keeps one speaker across segments
     tts = FishStreamTTS(api_key="test-key", url="http://127.0.0.1:1/v1/tts")
+    assert tts._body("hello").get("reference_id"), tts._body("hello")
     stream = tts.stream("hello")
     tts.close()
     try:
