@@ -33,7 +33,7 @@ FISH_URL = "https://api.fish.audio/v1/tts"
 FISH_MODEL = "s2-pro"
 # Public Fish Audio reference_id: s2-pro samples a random voice per request when reference_id is omitted,
 # which would change speaker timbre on every streamed clause.
-FISH_VOICE = "faccba1a8ac54016bcfc02761285e67f"  # public library: gentle, natural Chinese/bilingual female
+FISH_VOICE = "7f92f8afb8ec43bf81429cc1c9199cb1"  # public library: AD学姐 (gentle Chinese/bilingual female)
 SERVER_URL = "http://127.0.0.1:8091/v1"
 SERVER_MODEL = "fishaudio/s2-pro"
 SERVER_NATIVE_RATE = 44100
