@@ -62,8 +62,7 @@ class Correction:
         if rec["verdict"] != word:
             return
         began = time.perf_counter()
-        rec["language"] = self._language()
-        text, end = self._ask_text(CORRECTION_ASK[rec["language"]].format(said=said.strip()), CORRECTION_TOKENS)
+        text, end = self._ask_text(CORRECTION_ASK.format(said=said.strip()), CORRECTION_TOKENS)
         rec |= {"correction": text, "correction_end": end, "correction_s": round(time.perf_counter() - began, 3)}
         if end != "end" or not text.strip():
             return
@@ -75,9 +74,9 @@ class Correction:
                            "last": said[-1:], "tokens": 0}
 
     def _ask_text(self, question: str, limit: int) -> tuple[str, str]:
-        """Greedy reply to ``question`` as a user turn after F's closed thinking, to its turn end ("end"), another
+        """Greedy reply to ``question`` closed in place after F's thinking, to its turn end ("end"), another
         non-speech id ("control", not kept) or ``limit`` ids ("limit"); the fork is closed whatever happens."""
-        session = self._fork(self._ask_ids(question))
+        session = self._fork(self._close_ids(question, style=True))
         non_speech = self.banned_sets[id(self.banned_end)]
         ids, end = [], "limit"
         try:
@@ -116,7 +115,7 @@ class Correction:
         from what precedes it); [] when the continuation budget cannot hold them and a turn end."""
         c = self.correction
         forced = c["how"] not in ("sentence", "spill")
-        if self.said_check.get("language") == "en":
+        if c["text"] and c["text"][0].isascii():
             sep = " — " if forced else "" if c["last"].isspace() else " "
         else:
             sep = "——" if forced else ""

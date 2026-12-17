@@ -352,7 +352,7 @@ def check_r3_lifecycle_and_browser_intervals() -> dict:
     from tws.dual.media import Clock, RATE, Timeline
     from tws.dual.timing import turn_latency
     from tws.dual.web import VoiceService
-    from tws.model.remote import RemoteAdapter
+    from tws.model.openai_chat import OpenAIChatAdapter
     from tests.dual_stream import ScriptedThinker
 
     # 1. Immediate tts.stream() + tts.close() unblocks next(stream) with error instead of hanging
@@ -366,12 +366,12 @@ def check_r3_lifecycle_and_browser_intervals() -> dict:
         assert "closed" in str(exc).lower(), exc
 
     # 2. Rejected DualEngine config in LiveSession closes & joins SpeechWorker (no leaked thread)
-    rem = RemoteAdapter("http://127.0.0.1:1", ScriptedThinker())
+    rem = OpenAIChatAdapter("http://127.0.0.1:1", text=ScriptedThinker())
     try:
         before_speech = [t for t in threading.enumerate() if t.name == "speech" and t.is_alive()]
         try:
             LiveSession(rem, load_dual(), lambda s: np.zeros(RATE // 10, np.float32), Clock())
-            raise AssertionError("expected ValueError for RemoteAdapter + batch joint")
+            raise AssertionError("expected ValueError for OpenAIChatAdapter + batch joint")
         except ValueError:
             pass
         after_speech = [t for t in threading.enumerate() if t.name == "speech" and t.is_alive()]

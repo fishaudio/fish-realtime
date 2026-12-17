@@ -13,11 +13,10 @@ Contexts are built in four ways:
 - the opener (speak_first, no fixed opening): a clone of F's cache closed with
   ``OPEN_NOTE`` (one short, non-conclusive sentence) and ``\n</think>\n\n``;
 - while F still thinks, every A call starts from a clone of F's current cache, closes the
-  thinking with ``\n</think>\n\n``, asks in a user turn to start or go on with the reply from what the
-  thinking has settled (``pace.MID_FIRST`` / ``MID_NEXT``), opens an assistant turn with
-  thinking off and feeds the whole answer so far, so new reasoning sits before the answer; A
-  may end such a call at any token, even with nothing said: that only means it waits for
-  more thinking, never that the answer is over;
+  thinking in place with ``pace.MID_FIRST`` / ``pace.MID_NEXT`` and ``\n</think>\n\n``, and feeds
+  the whole answer so far (Way A: keeps the default chat template and hits prefix cache on all audio
+  and F thinking tokens); A may end such a call at any token, even with nothing said: that only
+  means it waits for more thinking, never that the answer is over;
 - once F has closed its thinking (the model decoded ``</think>``, or ``max_think_tokens``
   was reached), one final-continuation session closes F's own block with the "finished"
   (``pace.FINAL_NOTE``) or "cut off" (``LIMIT_NOTE``) note, feeds the answer so far and decodes
@@ -51,9 +50,9 @@ Cancellation is checked before and after every model call (audio encoder, prefil
 decode step, batched pair step): a call already running finishes, its result is dropped,
 and no further call starts.
 
-On an engine adapter (``model.remote``: ``new_session``) sessions are engine streams: the
-prefill is the first request of F's stream, a fork copies ids, and an engine stream waiting for
-its next id is cancelled within a few milliseconds; ``release`` aborts every open stream.
+On an OpenAI chat adapter (``model.openai_chat``: ``new_session``) sessions are streaming chat
+completions: prefill is F's first request, a fork copies ids and WAV refs, and cancelling a stream
+closes its HTTP connection immediately; ``release`` aborts every open stream.
 """
 
 from __future__ import annotations

@@ -17,22 +17,20 @@ Kinds:
   released, an unfinished registered-token prefix dropped) and becomes the turn's answer, its
   text the opening (``opening_chars``), so nothing of it is held to count later as a
   substantive answer, nor joins later text. A fixed opening is sealed the same way;
-- ``think`` (F still thinking): forked from F, its thinking closed, then ``pace.MID``'s first / next
-  request in the user's language (``_language``: one check a turn) as a user turn (``_ask_ids``: one sentence of the reply from what the thinking has
-  settled, not a reasoning conclusion) and the answer so far; a turn end means "wait for more thinking"; the answer stream
-  is not finished between calls (held text and unfinished bytes carry over). With
+- ``think`` (F still thinking): forked from F, its thinking closed in place with ``pace.MID_FIRST`` /
+  ``pace.MID_NEXT`` (Way A: stays inside the final assistant turn so default chat templates keep F's
+  thinking and prefix-cache hits stay 100%) and the answer spoken so far; a turn end means "wait for
+  more thinking"; the answer stream is not finished between calls (held text and unfinished bytes carry over). With
   ``content_gate`` the call writes into a copy of the answer stream and releases nothing while
-  it runs; when it is done a check forked from F per entry of ``CHECKS`` (the question as a
-  user turn the same way, one greedy token) decides: the paired word to every question makes
-  the copy the answer and sends its text, anything else drops it (pacing then waits for more
-  thinking);
+  it runs; when it is done a check forked from F per entry of ``CHECKS`` (closed in place, one greedy token)
+  decides: the paired word to every question makes the copy the answer and sends its text, anything else drops it;
 - ``final`` / ``answer``: the final continuation (F closed: ``FINAL_NOTE`` / ``LIMIT_NOTE``
   ending its thinking in place, A in F's own answer turn: the conclusion) or the answer without
   thinking, on the turn's persistent speaker session, checked against the commit path
   (``_resync``) when the call is done; its turn end, its budget or a hook's last piece ends
   the turn.
 
-On an engine adapter (``model.remote``) tokens come from engine streams with no mask: a banned
+On a chat-engine adapter (``model.openai_chat``) tokens come from streaming completions with no mask: a banned
 id a stream produces ends the call as a turn end would (counted in ``unmasked``); a fork's
 stream is released when its call is done.
 
@@ -52,14 +50,12 @@ from typing import Callable, Sequence
 
 from tws.dual.answer import AnswerText
 from tws.dual.correct import Correction
-from tws.dual.pace import (CHECK_SAID, CHECKS, FINAL_NOTE, LANG_CHECK, LIMIT_NOTE, MID, OPEN_NOTE,
-                                        SPOKEN_STYLE)
+from tws.dual.pace import (CHECK_SAID, CHECKS, FINAL_NOTE, LIMIT_NOTE, MID_FIRST, MID_NEXT, OPEN_NOTE,
+                           SPOKEN_STYLE)
 from tws.policy.config import FINAL_CONTINUATIONS, FinalContinuationRequest
 from tws.runtime.session import Session, SessionSnapshot
 
 CLOSE_THINK = "\n</think>\n\n"
-ASK_OPEN = CLOSE_THINK + "<|im_end|>\n<|im_start|>user\n"  # after F's thinking: A's request or a check, as a user turn
-ASK_CLOSE = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"  # answered with thinking off
 SEGMENT_PUNCT = "，。！？；：,!?;:"  # plus "." when it does not follow a digit (3.14, "1.")
 SENTENCE_END = "。！？!?"  # the same "." rule
 BANNED = -1  # what ``DualTurn._choose`` returns for a banned id an engine stream produced
@@ -187,8 +183,8 @@ class Articulation(Correction):
             thought = len(self.think_ids)
             reason = self.pace.reason(thought) or "unpaced"  # a caller that did not ask can_speak
             new = self.pace.consume(thought)
-            first_ask, next_ask = MID[self._language()]
-            session = self._fork(self._ask_ids(next_ask if self._said() else first_ask) + self.answer.context_ids())
+            note = MID_NEXT if self._said() else MID_FIRST
+            session = self._fork(self._close_ids(note) + self.answer.context_ids())
             staged = self.config.content_gate
             call = self._call("think", reason, session, self._detok(session), self._least(), pol.max_segment_tokens,
                               True, self.answer.copy() if staged else self.answer, SEGMENT_PUNCT, new)
@@ -227,15 +223,10 @@ class Articulation(Correction):
     def _detok(self, session: Session) -> str:
         return self.adapter.detokenize(session.token_ids())
 
-    def _close_ids(self, note: str) -> list[int]:
-        """F's thinking ended in place (the opener, the final continuation): the note, then the
-        closing tag."""
-        return self.adapter.tokenize("\n" + note + SPOKEN_STYLE + CLOSE_THINK)
-
-    def _ask_ids(self, text: str) -> list[int]:
-        """F's thinking closed, then ``text`` as a user turn, then an assistant turn with thinking
-        off (``text`` quoted: registered tokens in it stay bytes)."""
-        return self.adapter.tokenize(ASK_OPEN) + self.vocab.safe_ids(text) + self.adapter.tokenize(ASK_CLOSE)
+    def _close_ids(self, note: str, style: bool = True) -> list[int]:
+        """Close F's thinking in place (Way A): ``note`` (+ optional spoken style) then ``</think>``."""
+        suffix = SPOKEN_STYLE if style else ""
+        return self.adapter.tokenize("\n") + self.vocab.safe_ids(note + suffix) + self.adapter.tokenize(CLOSE_THINK)
 
     def _fork(self, ids: list[int]) -> Session:
         """A clone of F's cache (``fork``), then ``ids``, in one feed."""
@@ -244,20 +235,12 @@ class Articulation(Correction):
         return session
 
     def _ask_once(self, question: str) -> int | None:
-        """One greedy token answering ``question``, asked as a user turn after F's closed thinking."""
-        session = self._fork(self._ask_ids(question))
+        """One greedy token answering ``question``, closed in place at the end of F's thinking."""
+        session = self._fork(self._close_ids(question, style=False))
         try:  # greedy whatever the sampling temperature
             return session.once(self._check) if hasattr(session, "once") else int(session.logits.argmax())
         finally:
             close_session(session)
-
-    def _language(self) -> str:
-        """The user's language for A's requests while F thinks ("en" / "zh"), asked once a turn (``LANG_CHECK``)."""
-        if self.language is None:
-            question, word = LANG_CHECK
-            want = self.adapter.tokenize(word)
-            self.language = "en" if len(want) == 1 and self._ask_once(question) == want[0] else "zh"
-        return self.language
 
     def _said(self) -> bool:
         """The answer holds text (committed or held): A's request is then the "go on" form."""

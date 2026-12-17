@@ -33,8 +33,8 @@ from tws.runtime.session import Session
 
 
 def push_and_flush(stream, audio: torch.Tensor) -> torch.Tensor:
-    """The stream's remaining patches for ``audio`` plus its flush: one encoder pass when the
-    stream exposes its log-mel front end (``FishOmniAudioStream``), else push then flush."""
+    """The stream's remaining patches for ``audio`` plus its flush: one encoder pass when a
+    local stream exposes ``push_frames``, else push then flush."""
     if hasattr(stream, "push_frames"):
         frames = torch.cat([stream.mel.push(audio), stream.mel.flush()], dim=1)
         return stream.push_frames(frames, done=True)

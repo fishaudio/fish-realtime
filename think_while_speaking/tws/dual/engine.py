@@ -36,9 +36,9 @@ lifts the wait too (the final continuation). A withdrawn draft drops all of it (
 engine adapter, right before an A call the worker reads the F ids the engine has already
 delivered (one snapshot, no waiting), so the fork sees the latest thinking.
 
-With an engine adapter (``model.remote``) both streams decode on the engine, concurrently:
+With an OpenAI chat adapter (``model.openai_chat``) both streams decode on the server concurrently:
 ``joint`` must be serial (it only says when the worker reads F's stream) and there is no
-listening ahead (the engine prefills the whole turn in one request).
+listening ahead (the server encodes each user turn's WAV clip in one request).
 
 So thinking never waits for user input. Cancellation is checked before and after every
 model call; a call already running finishes, its result is dropped and nothing more starts.
