@@ -6,20 +6,17 @@ log-mel extractor). Think-while-speaking dual streams run over the same endpoint
 
 - **Formulation (F)**: standard streaming ``/v1/chat/completions`` with
   ``chat_template_kwargs={"enable_thinking": true}``, ``skip_special_tokens=false``, and
-  ``stop=["</think>"]`` (also handles servers running a ``--reasoning-parser`` that emit
-  ``delta.reasoning_content`` / ``delta.reasoning``).
-- **Articulation (A)** (Way A in-place continuation: ``opener``, mid-thought ``think``, ``final``,
-  ``answer``): closes F's thinking in place inside the final ``assistant`` message and continues
-  with ``continue_final_message=true, add_generation_prompt=false``, preserving the default
-  ``chat_template.jinja`` and hitting the engine's prefix cache on all audio and F thought tokens.
-
-Cancelling a session closes its HTTP streaming task immediately so vLLM-Omni / SGLang-Omni aborts
-generation server-side without requiring a proprietary ``/abort_request`` endpoint.
+  ``stop=["</think>"]`` (also handles ``--reasoning-parser`` ``delta.reasoning_content``).
+- **Articulation (A)** (Way A in-place continuation): closes F's thinking in place inside the
+  final ``assistant`` message and continues with ``continue_final_message=true,
+  add_generation_prompt=false``, preserving the default ``chat_template.jinja`` and hitting the
+  engine's prefix cache on all audio and F thought tokens. Mid-thought calls hard-block tool
+  calls; final calls support both raw ``<tool_call>`` parsing and structured ``delta.tool_calls``.
 """
 
 from __future__ import annotations
 
-import asyncio, base64, json, threading, time
+import asyncio, base64, threading
 from typing import Callable, Sequence
 
 import aiohttp
@@ -28,234 +25,52 @@ from tws.model.adapter import ModelAdapter, Piece, TextPiece
 from tws.model.audio import SAMPLE_RATE, pcm_to_wav_bytes
 from tws.model.chat_format import (
     DEFAULT_THINKER_MODEL, DEFAULT_THINKER_URL, IM_END_TAG, SPECIAL_NAMES, THINK_CLOSE_TAG,
-    ByteText, CheckpointText, WavAudioStream, build_chat_payload, hold_suffix, normalize_closed_assistant,
+    ByteText, CheckpointText, WavAudioStream, build_chat_payload, normalize_closed_assistant,
 )
+from tws.model.chat_stream import ChatStream
+from tws.model.tools import ToolCall
 
 __all__ = [
     "DEFAULT_THINKER_MODEL", "DEFAULT_THINKER_URL", "IM_END_TAG", "SPECIAL_NAMES", "THINK_CLOSE_TAG",
     "ByteText", "CheckpointText", "WavAudioStream", "build_chat_payload", "normalize_closed_assistant",
-    "ChatStream", "OpenAIChatSession", "OpenAIChatAdapter",
+    "ToolCall", "ChatStream", "OpenAIChatSession", "OpenAIChatAdapter",
 ]
-
-
-class ChatStream:
-    """One streamed ``/v1/chat/completions`` request on ``adapter._loop``."""
-
-    def __init__(self, adapter: "OpenAIChatAdapter", ids: list[int], audio: list[str], temperature: float,
-                 max_new_tokens: int | None = None) -> None:
-        self.adapter = adapter
-        self.ids: list[int] = []
-        self.finished = False
-        self._backend_done = False
-        self.ended_at: float | None = None
-        self.length_cut = False
-        self.error: str | None = None
-        self.aborted = False
-        self._buf = ""
-        self._saw_reasoning = False
-        self._closed_think = False
-        self.cond = threading.Condition()
-        self._done_ev = threading.Event()
-        self._task: asyncio.Task | None = None
-        payload, self._is_think = build_chat_payload(
-            adapter, ids, audio, temperature, max_new_tokens or adapter.max_new_tokens)
-        adapter.streams_started += 1
-        if not adapter._register_stream(self, self._start(payload)):
-            self._mark_finished(error="adapter closed")
-
-    def _mark_finished(self, error: str | None = None) -> None:
-        with self.cond:
-            if error and self.error is None and not self.aborted:
-                self.error = error
-            if not self.finished:
-                self.finished, self.ended_at = True, time.monotonic()
-            self.cond.notify_all()
-        self.adapter._unregister_stream(self)
-        self._done_ev.set()
-
-    async def _start(self, payload: dict) -> None:
-        if self.aborted or self.adapter._closed:
-            self._backend_done = True
-            self._mark_finished(error=None if self.aborted else "adapter closed")
-            return
-        self._task = asyncio.create_task(self._read(payload))
-        self._task.add_done_callback(self._on_task_done)
-
-    def _on_task_done(self, task: asyncio.Task) -> None:
-        err = None
-        if task.cancelled():
-            if not self.aborted:
-                err = "adapter closed"
-        else:
-            exc = task.exception()
-            if exc is not None and not self.aborted:
-                err = f"{type(exc).__name__}: {exc}"
-        self._mark_finished(error=err)
-
-    def _emit_ids(self, new_ids: list[int], length_cut: bool = False) -> None:
-        with self.cond:
-            if new_ids:
-                self.ids += new_ids
-            if length_cut:
-                self.length_cut = True
-            self.cond.notify_all()
-
-    async def _read(self, payload: dict) -> None:
-        try:
-            if self.aborted:
-                return
-            http = await self.adapter._ensure_http()
-            timeout = aiohttp.ClientTimeout(total=None, sock_connect=10.0, sock_read=self.adapter.timeout)
-            async with http.post(self.adapter.chat_url, json=payload, headers=self.adapter.headers,
-                                 timeout=timeout) as r:
-                if r.status != 200:
-                    self._backend_done = True
-                    raise RuntimeError(f"HTTP {r.status}: {(await r.text())[:300]}")
-                buf = b""
-                async for chunk in r.content.iter_any():
-                    if self.aborted or self._backend_done:
-                        break
-                    buf += chunk
-                    while b"\n" in buf:
-                        raw_line, buf = buf.split(b"\n", 1)
-                        self._handle_line(raw_line.rstrip(b"\r"))
-                        if self.aborted or self._backend_done:
-                            break
-                    if self.aborted or self._backend_done:
-                        break
-                if buf and not self.aborted and not self._backend_done:
-                    self._handle_line(buf.rstrip(b"\r"))
-                if not self.aborted and not self._backend_done:
-                    raise RuntimeError("chat stream ended before terminal frame")
-        except asyncio.CancelledError:
-            if not self.aborted:
-                self._mark_finished(error="adapter closed")
-            raise
-        except Exception as e:
-            if not self.aborted:
-                self._mark_finished(error=f"{type(e).__name__}: {e}")
-        finally:
-            self._mark_finished()
-
-    def _handle_line(self, line: bytes) -> None:
-        if not line.startswith(b"data:"):
-            return
-        data_bytes = line[5:].strip()
-        if not data_bytes:
-            return
-        if data_bytes == b"[DONE]":
-            self._flush_tail(finish_reason="stop", stop_reason=None)
-            self._backend_done = True
-            return
-        d = json.loads(data_bytes)
-        if d.get("error"):
-            self._backend_done = True
-            raise RuntimeError(str(d["error"])[:500])
-        for choice in d.get("choices") or ():
-            delta = choice.get("delta") or {}
-            self._push_delta(delta)
-            if self._backend_done:
-                return
-            fr = choice.get("finish_reason")
-            if fr:
-                if fr == "abort":
-                    self._backend_done = True
-                    raise RuntimeError(f"backend aborted generation: {choice.get('stop_reason') or d}")
-                self._flush_tail(finish_reason=fr, stop_reason=choice.get("stop_reason"))
-                self._backend_done = True
-                return
-
-    def _push_delta(self, delta: dict) -> None:
-        sp = self.adapter.special
-        reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
-        content = delta.get("content") or ""
-        if self._is_think:
-            if reasoning:
-                self._saw_reasoning = True
-                self._emit_ids(self.adapter.tokenize(reasoning))
-            if content:
-                if self._saw_reasoning:
-                    self._closed_think = self._backend_done = True
-                    self._emit_ids([sp.think_close])
-                    return
-                self._buf += content
-                if THINK_CLOSE_TAG in self._buf:
-                    before, _, _ = self._buf.partition(THINK_CLOSE_TAG)
-                    self._buf = ""
-                    self._closed_think = self._backend_done = True
-                    self._emit_ids(self.adapter.tokenize(before) + [sp.think_close])
-                    return
-                if IM_END_TAG in self._buf:
-                    before, _, _ = self._buf.partition(IM_END_TAG)
-                    self._buf = ""
-                    self._backend_done = True
-                    self._emit_ids(self.adapter.tokenize(before) + [sp.im_end])
-                    return
-                safe, self._buf = hold_suffix(self._buf, (THINK_CLOSE_TAG, IM_END_TAG))
-                if safe:
-                    self._emit_ids(self.adapter.tokenize(safe))
-            return
-        if content:
-            self._buf += content
-            if IM_END_TAG in self._buf:
-                before, _, _ = self._buf.partition(IM_END_TAG)
-                self._buf = ""
-                self._backend_done = True
-                if before:
-                    self._emit_ids(self.adapter.tokenize(before))
-                return
-            safe, self._buf = hold_suffix(self._buf, (IM_END_TAG,))
-            if safe:
-                self._emit_ids(self.adapter.tokenize(safe))
-
-    def _flush_tail(self, finish_reason: str | None, stop_reason) -> None:
-        sp = self.adapter.special
-        tail, self._buf = self._buf, ""
-        out = self.adapter.tokenize(tail) if tail else []
-        if self._is_think and not self._closed_think and (stop_reason == THINK_CLOSE_TAG or (
-                self._saw_reasoning and finish_reason == "stop")):
-            out.append(sp.think_close)
-            self._closed_think = True
-        self._emit_ids(out, length_cut=(finish_reason == "length"))
-
-    def get(self, i: int, check: Callable[[], None]) -> int | None:
-        with self.cond:
-            while len(self.ids) <= i and not self.finished:
-                self.cond.wait(0.005)
-                check()
-            if self.error:
-                raise RuntimeError(f"chat stream failed: {self.error}")
-            return self.ids[i] if i < len(self.ids) else None
-
-    def abort(self, join_timeout: float = 0.0) -> None:
-        need_async = False
-        with self.cond:
-            if not self.aborted:
-                self.aborted = True
-                need_async = not self.finished
-                self.cond.notify_all()
-        if need_async and not self.adapter._schedule(self._abort_async()):
-            self._mark_finished()
-        if join_timeout > 0:
-            self._done_ev.wait(timeout=join_timeout)
-
-    async def _abort_async(self) -> None:
-        if self._task is not None and not self._task.done():
-            self._task.cancel()
-        else:
-            self._mark_finished()
 
 
 class OpenAIChatSession:
     """Session API over OpenAI ``/v1/chat/completions`` streams (compatible with ``DualTurn``)."""
 
     def __init__(self, adapter: "OpenAIChatAdapter", ids: list[int] | None = None,
-                 audio: list[str] | None = None) -> None:
+                 audio: list[str] | None = None, tools: Sequence[dict] = (),
+                 server_parses: bool | None = None, turn_meta: dict[int, dict] | None = None) -> None:
         self.adapter = adapter
         self.ids: list[int] = list(ids or [])
         self.audio: list[str] = list(audio or [])  # ordered base64 16 kHz WAV per audio_pad
+        self.tools: list[dict] = list(tools)
+        self.server_parses = adapter.server_parses if server_parses is None else server_parses
+        self.turn_meta: dict[int, dict] = dict(turn_meta or {})
+        self.allow_tools = False
+        self.tool_calls: tuple[ToolCall, ...] = ()
         self.stream: ChatStream | None = None
         self.base = 0
+
+    def configure_tools(self, tools: Sequence[dict], history, has_system: bool) -> None:
+        self.tools = list(tools)
+        off = 1 if has_system else 0
+        self.turn_meta = {}
+        for i, t in enumerate(history):
+            if getattr(t, "tool_calls", ()):
+                self.turn_meta[off + i] = {"tool_calls": tuple(t.tool_calls)}
+            elif t.role == "tool":
+                self.turn_meta[off + i] = {"tool_call_id": getattr(t, "tool_call_id", "")}
+
+    def enable_tools(self, allow: bool = True) -> None:
+        self.allow_tools = bool(allow)
+
+    def _new_stream(self, temperature: float, max_new_tokens: int | None = None) -> ChatStream:
+        return ChatStream(self.adapter, list(self.ids), list(self.audio), temperature,
+                          max_new_tokens=max_new_tokens, tools=self.tools, server_parses=self.server_parses,
+                          turn_meta=self.turn_meta, allow_tools=self.allow_tools)
 
     @property
     def length(self) -> int: return len(self.ids)
@@ -294,17 +109,20 @@ class OpenAIChatSession:
     def choose(self, temperature: float, check: Callable[[], None] = lambda: None) -> int:
         while True:
             if self.stream is None:
-                self.stream, self.base = ChatStream(self.adapter, self.ids, self.audio, temperature), len(self.ids)
+                self.stream, self.base = self._new_stream(temperature), len(self.ids)
             token = self.stream.get(len(self.ids) - self.base, check)
             if token is not None or not self.stream.length_cut:
-                return self.adapter.special.im_end if token is None else token
+                if token is None:
+                    self.tool_calls = self.stream.tool_calls
+                    return self.adapter.special.im_end
+                return token
             if not self.stream.ids:
                 raise RuntimeError("chat stream ended at its length cap without a token")
             self.stream = None
             check()
 
     def once(self, check: Callable[[], None] = lambda: None) -> int | None:
-        stream = ChatStream(self.adapter, list(self.ids), list(self.audio), 0.0, max_new_tokens=1)
+        stream = self._new_stream(0.0, max_new_tokens=1)
         try:
             return stream.get(0, check)
         finally:
@@ -331,7 +149,7 @@ class OpenAIChatSession:
             if empty:
                 raise RuntimeError("chat stream ended at its length cap without a token")
         check()
-        self.stream, self.base = ChatStream(self.adapter, self.ids, self.audio, temperature), len(self.ids)
+        self.stream, self.base = self._new_stream(temperature), len(self.ids)
         return True
 
     def close(self) -> None:
@@ -339,25 +157,27 @@ class OpenAIChatSession:
             self.stream.abort(join_timeout=2.0)
             self.stream = None
 
-    def fork(self) -> "OpenAIChatSession": return OpenAIChatSession(self.adapter, self.ids, self.audio)
+    def fork(self) -> "OpenAIChatSession":
+        return OpenAIChatSession(self.adapter, self.ids, self.audio, self.tools, self.server_parses, self.turn_meta)
     def snapshot(self) -> "OpenAIChatSession": return self.fork()
     def clone(self) -> "OpenAIChatSession": return self.fork()
 
     def restore(self, snap: "OpenAIChatSession") -> None:
         self._invalidate()
-        self.ids, self.audio = list(snap.ids), list(snap.audio)
+        self.ids, self.audio, self.tool_calls = list(snap.ids), list(snap.audio), ()
 
 
 class OpenAIChatAdapter(ModelAdapter):
     """``ModelAdapter`` backed by a public OpenAI ``/v1/chat/completions`` server (vLLM-Omni / SGLang-Omni)."""
 
     def __init__(self, base_url: str, model: str = DEFAULT_THINKER_MODEL, text=None,
-                 api_key: str = "", max_new_tokens: int = 8192, timeout: float = 120.0) -> None:
+                 api_key: str = "", max_new_tokens: int = 8192, timeout: float = 120.0,
+                 server_parses: bool = False) -> None:
         if max_new_tokens < 1:
             raise ValueError("max_new_tokens must be positive")
         root = base_url.rstrip("/")
         self.chat_url = root if root.endswith("/chat/completions") else root + "/chat/completions"
-        self.model, self.text = model, text if text is not None else ByteText()
+        self.model, self.text, self.server_parses = model, text if text is not None else ByteText(), server_parses
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.max_new_tokens, self.timeout = max_new_tokens, timeout
         self.special, self.vocab_size = self.text.special, self.text.vocab_size

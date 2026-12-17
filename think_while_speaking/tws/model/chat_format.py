@@ -14,6 +14,7 @@ import torch
 
 from tws.model.adapter import AudioStream, SpecialTokens
 from tws.model.audio import SAMPLE_RATE
+from tws.model.tools import format_tool_calls_openai
 
 DEFAULT_THINKER_URL = "http://127.0.0.1:8000/v1"
 DEFAULT_THINKER_MODEL = "fishaudio/realtime1-mini-thinker"
@@ -105,8 +106,10 @@ def normalize_closed_assistant(open_assistant: str) -> str:
 
 
 def build_chat_payload(adapter, ids: Sequence[int], audio: Sequence[str],
-                       temperature: float, max_tokens: int) -> tuple[dict, bool]:
-    """Convert ChatML token ids + ordered WAV base64 clips into a ``/v1/chat/completions`` payload.
+                       temperature: float, max_tokens: int, tools: Sequence[dict] = (),
+                       server_parses: bool = False, turn_meta: dict[int, dict] | None = None) -> tuple[dict, bool]:
+    """Convert ChatML token ids + ordered WAV base64 clips (+ optional tools/tool metadata) into
+    a ``/v1/chat/completions`` payload.
 
     Returns ``(payload, is_think)`` where ``is_think`` is True when generating inside an open
     ``<think>`` block and False when generating spoken answer text after ``</think>``.
@@ -131,7 +134,8 @@ def build_chat_payload(adapter, ids: Sequence[int], audio: Sequence[str],
     messages: list[dict] = []
     audio_idx = 0
     open_assistant: str | None = None
-    for seg, closed in turns:
+    meta_map = turn_meta or {}
+    for idx, (seg, closed) in enumerate(turns):
         raw_head = adapter.detokenize(seg[:32])
         role, sep, _ = raw_head.partition("\n")
         if not sep:
@@ -144,6 +148,7 @@ def build_chat_payload(adapter, ids: Sequence[int], audio: Sequence[str],
                 raise ValueError(f"expected open assistant turn at end of prompt, got {role!r}")
             open_assistant = adapter.detokenize(body_ids)
             break
+        meta = meta_map.get(idx) or {}
         if role == "user":
             clips: list[str] = []
             text_ids: list[int] = []
@@ -164,6 +169,18 @@ def build_chat_payload(adapter, ids: Sequence[int], audio: Sequence[str],
                 messages.append({"role": "user", "content": parts})
             else:
                 messages.append({"role": "user", "content": text})
+        elif role == "assistant" and meta.get("tool_calls"):
+            messages.append({
+                "role": "assistant",
+                "content": adapter.detokenize(body_ids),
+                "tool_calls": format_tool_calls_openai(meta["tool_calls"]),
+            })
+        elif role == "tool":
+            messages.append({
+                "role": "tool",
+                "tool_call_id": meta.get("tool_call_id", ""),
+                "content": adapter.detokenize(body_ids),
+            })
         else:
             messages.append({"role": role, "content": adapter.detokenize(body_ids)})
 
@@ -177,6 +194,10 @@ def build_chat_payload(adapter, ids: Sequence[int], audio: Sequence[str],
         "max_tokens": int(max_tokens),
         "skip_special_tokens": False,
     }
+    if tools:
+        payload["tools"] = list(tools)
+        if not server_parses:
+            payload["tool_choice"] = "none"  # vLLM: tools stay in prompt, calls stay in raw text
     if open_assistant is None or open_assistant == f"{THINK_OPEN_TAG}\n":
         payload["chat_template_kwargs"] = {"enable_thinking": True}
         payload["stop"] = [THINK_CLOSE_TAG]

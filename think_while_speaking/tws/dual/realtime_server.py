@@ -45,6 +45,7 @@ def parser() -> argparse.ArgumentParser:
                      ("--thinker-model", {"default": os.environ.get("TWS_MODEL", DEFAULT_THINKER_MODEL)}),
                      ("--thinker-key-env", {"default": "THINKER_API_KEY"}), ("--tokenizer", {"default": ""}),
                      ("--temperature", {"type": float, "default": 0.0}), ("--no-thinking", {"action": "store_true"}),
+                     ("--server-parses", {"action": "store_true"}),
                      ("--max-think", {"type": int, "default": 8192}),
                      ("--pace", {"choices": list(PACES), "default": "240/320"}),
                      ("--tts", {"choices": ["server", "fish", "silent"], "default": "server"}),
@@ -99,7 +100,8 @@ async def _start(app: web.Application) -> None:
         else:
             adapter = OpenAIChatAdapter.connect(
                 args.thinker_url, args.thinker_model, api_key=os.environ.get(args.thinker_key_env, ""),
-                tokenizer=args.tokenizer, max_new_tokens=max(8192, args.max_think + 1))
+                tokenizer=args.tokenizer, max_new_tokens=max(8192, args.max_think + 1),
+                server_parses=args.server_parses)
             closables.append(adapter)
             cfg = load_dual(**{**ENGINE, "max_think_tokens": args.max_think, "first_think_tokens": need,
                                "think_first_tokens": cap, "temperature": args.temperature})

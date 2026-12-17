@@ -1,4 +1,9 @@
-"""OpenAI Realtime GA WebSocket session driven by ``AsyncATD`` + Training-Free ``DualEngine``."""
+"""OpenAI Realtime GA WebSocket session driven by ``AsyncATD`` + Training-Free ``DualEngine``.
+
+Supports full-duplex turn taking (``turn_start`` barge-in, ``eager``/``resumed`` drafts, ``turn_end``),
+Think-While-Speaking overlap, and multi-step OpenAI Realtime tool calling (``tools``, ``function_call``,
+``function_call_output``) aligned with ``realtime/fish_duplex/session.py``.
+"""
 
 from __future__ import annotations
 
@@ -10,18 +15,21 @@ from aiohttp import WSMsgType, web
 from tws.dual.config import DualConfig
 from tws.dual.demo import chunked
 from tws.dual.engine import DualEngine
+from tws.dual.realtime_proto import RealtimeProto
 from tws.dual.realtime_wire import (
     RATE, AsyncATD, CallerAudio, Clip, Playout, Reply, Response, Spoken, WireFormat,
     heard, join_parts, new_id,
 )
+from tws.model.tools import ToolCall, normalize_openai_tools
 from tws.runtime.loop import Turn
 
 log = logging.getLogger("tws.realtime")
 INSTRUCTIONS = "You are a helpful voice assistant. Keep your replies short and conversational."
 CHAR_S = 0.088
+TOOL_TIMEOUT_S = 120.0
 
 
-class RealtimeSession:
+class RealtimeSession(RealtimeProto):
     """One OpenAI Realtime call driven by ``AsyncATD`` + Training-Free ``DualEngine``."""
 
     def __init__(self, ws: web.WebSocketResponse, detector: AsyncATD, adapter, config: DualConfig,
@@ -31,6 +39,7 @@ class RealtimeSession:
         self.id = new_id("sess")
         self.instructions = instructions
         self.history: list[Turn] = []
+        self.tools: list[dict] = []
         self.wire_in, self.wire_out = WireFormat(), WireFormat()
         self.caller = CallerAudio(self.wire_in)
         self.playout = Playout(self.wire_out.rate, self._send_audio)
@@ -42,6 +51,8 @@ class RealtimeSession:
         self.live_replies: dict[int, Reply] = {}
         self.turn_ms: int | None = None
         self.user_item = ""
+        self.waiting: dict[str, asyncio.Future] = {}
+        self.tool_output_at = -1e9
         self.on_air: Response | None = None
         self.sending = asyncio.Lock()
         self.lead_s = 0.0
@@ -82,6 +93,9 @@ class RealtimeSession:
         self.loop.call_soon_threadsafe(self._enqueue_segment, generation, sid, text)
         return True
 
+    def on_tool_calls(self, generation: int, calls: tuple[ToolCall, ...]) -> None:
+        self.loop.call_soon_threadsafe(self._on_tool_calls, generation, calls)
+
     def model_finished(self, generation: int, status: str, error: str = "") -> None:
         self.loop.call_soon_threadsafe(self._on_model_finished, generation, status, error)
 
@@ -95,6 +109,12 @@ class RealtimeSession:
         r.active_clips.append(clip)
         r.clips.put_nowait((sid, clip))
 
+    def _on_tool_calls(self, generation: int, calls: tuple[ToolCall, ...]) -> None:
+        with self.lock:
+            r = self.live_replies.get(generation)
+        if r is not None:
+            r.tool_calls = tuple(calls)
+
     def _on_model_finished(self, generation: int, status: str, error: str) -> None:
         with self.lock:
             r = self.live_replies.get(generation)
@@ -104,18 +124,7 @@ class RealtimeSession:
         r.model_done.set()
         r.clips.put_nowait(None)
 
-    # ── OpenAI Realtime protocol ──
-    async def send(self, kind: str, **fields) -> None:
-        if not self.ws.closed:
-            with contextlib.suppress(ConnectionError):
-                await self.ws.send_str(json.dumps({"type": kind, "event_id": new_id("event"), **fields}))
-
-    def _view(self) -> dict:
-        return {"id": self.id, "object": "realtime.session", "type": "realtime", "output_modalities": ["audio"],
-                "instructions": self.instructions,
-                "audio": {"input": {"format": self.wire_in.view(), "turn_detection": {"type": "semantic_vad"}},
-                          "output": {"format": self.wire_out.view()}}}
-
+    # ── OpenAI Realtime client loop ──
     async def run(self) -> None:
         await self.send("session.created", session=self._view())
         listening = asyncio.create_task(self._listen())
@@ -158,7 +167,9 @@ class RealtimeSession:
             await self.send("conversation.item.truncated", item_id=ev.get("item_id"), content_index=0,
                             audio_end_ms=ev.get("audio_end_ms") or 0)
         elif kind == "response.create":
-            if self.reply is None and self.draft is None and self.turn_ms is None:
+            # A turn resumes automatically once tool outputs arrive; ignore a client's redundant response.create.
+            late, self.tool_output_at = time.monotonic() - self.tool_output_at < 5.0, -1e9
+            if not late and self.reply is None and self.draft is None and self.turn_ms is None:
                 await self._commit(self._begin(None))
         elif kind == "response.cancel":
             await self._stop("client_cancelled")
@@ -168,6 +179,8 @@ class RealtimeSession:
             self.instructions = session["instructions"]
             self.config = dataclasses.replace(self.config, system_prompt=self.instructions).validate()
             self.engine.config = self.config
+        if "tools" in session:
+            self.tools = normalize_openai_tools(session.get("tools"))
         audio = session.get("audio") or {}
         fmt_in = (audio.get("input") or {}).get("format") or session.get("input_audio_format")
         fmt_out = (audio.get("output") or {}).get("format") or session.get("output_audio_format")
@@ -182,9 +195,22 @@ class RealtimeSession:
         item = {**item, "id": item.get("id") or new_id("item")}
         await self.send("conversation.item.added", item=item, previous_item_id=None)
         await self.send("conversation.item.done", item=item, previous_item_id=None)
-        if item.get("type") == "message":
+        if item.get("type") == "function_call_output":
+            call_id, output = item.get("call_id") or "", item.get("output", "")
+            content = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False)
+            at = next((i for i, m in enumerate(self.history) if any(c.id == call_id for c in m.tool_calls)), None)
+            if at is None:
+                raise ValueError(f"no tool call {call_id!r}")
+            while at + 1 < len(self.history) and self.history[at + 1].role == "tool":
+                at += 1
+            self.history.insert(at + 1, Turn("tool", text=content, tool_call_id=call_id))
+            self.tool_output_at = time.monotonic()
+            fut = self.waiting.pop(call_id, None)
+            if fut is not None and not fut.done():
+                fut.set_result(None)
+        elif item.get("type") == "message":
             text = " ".join(c.get("text") or c.get("transcript") or "" for c in item.get("content") or []).strip()
-            if text and item.get("role") in ("user", "assistant"):
+            if text and item.get("role") in ("user", "assistant", "system"):
                 self.history.append(Turn(item["role"], text=text))
 
     # ── Turn taking ──
@@ -230,7 +256,7 @@ class RealtimeSession:
     async def _sync_playing(self) -> None:
         await self.detector.playing(self.playout.playing or (self.reply is not None and not self.reply.generated))
 
-    # ── Dual-stream reply lifecycle ──
+    # ── Dual-stream reply lifecycle (multi-step tool loop) ──
     def _begin(self, audio_16k: np.ndarray | None) -> Reply:
         user = None if audio_16k is None else Turn("user", audio=chunked(audio_16k, pad=True))
         if user is not None:
@@ -239,9 +265,25 @@ class RealtimeSession:
         r = Reply(self.generation, user)
         with self.lock:
             self.live_replies[r.generation] = r
-        self.engine.start(r.generation, list(self.history), self.think, self.config)
+        self.engine.start(r.generation, list(self.history), self.think, self.config, tools=self.tools)
         r.task = asyncio.create_task(self._drive_reply(r))
         return r
+
+    def _start_next_step(self, r: Reply) -> None:
+        """Launch the next ``DualEngine`` step inside the same reply after tool outputs arrive."""
+        with self.lock:
+            self.live_replies.pop(r.generation, None)
+            self.generation += 1
+            r.generation = self.generation
+            r.model_done.clear()
+            r.model_status = r.model_error = ""
+            r.tool_calls = ()
+            r.words = []
+            r.reserved.clear()
+            r.sent_at.clear()
+            r.clips = asyncio.Queue()
+            self.live_replies[r.generation] = r
+        self.engine.start(r.generation, list(self.history), self.think, self.config, tools=self.tools)
 
     async def _commit(self, r: Reply) -> None:
         self.reply, self.draft = r, None
@@ -277,8 +319,18 @@ class RealtimeSession:
         if on_air is not None:
             on_air.cancelled = True
         self.playout.stop()
+        for fut in self.waiting.values():
+            if not fut.done():
+                fut.cancel()
+        self.waiting.clear()
         if reply is not None:
             self._cancel_reply(reply)
+            for msg_turn, words in reply.said:
+                if words and words[-1].start + words[-1].seconds > now:
+                    msg_turn.text = heard(words, now)
+            unheard = [m for m, _ in reply.said if not m.text and not m.tool_calls]
+            if unheard:
+                self.history = [m for m in self.history if not any(m is u for u in unheard)]
             said = heard(reply.words, now)
             if said or reply.words:
                 self.history.append(Turn("assistant", text=said, interrupted=(status == "cancelled")))
@@ -291,17 +343,29 @@ class RealtimeSession:
 
     async def _drive_reply(self, r: Reply) -> None:
         try:
-            while (item := await r.clips.get()) is not None:
-                sid, clip = item
-                await self._play_clip(r, sid, clip)
-            await r.committed.wait()
-            if r.model_status == "failed":
-                raise RuntimeError(r.model_error[-300:] or "model failed")
-            if self.reply is not r:
-                return
-            r.generated = True
-            self._close_response(r, self._response(r))
-            await self.playout.drained()
+            while True:
+                while (item := await r.clips.get()) is not None:
+                    sid, clip = item
+                    await self._play_clip(r, sid, clip)
+                await r.committed.wait()
+                if r.model_status == "failed":
+                    raise RuntimeError(r.model_error[-300:] or "model failed")
+                if self.reply is not r:
+                    return
+                calls = r.tool_calls
+                if not calls:
+                    r.generated = True
+                    self._close_response(r, self._response(r))
+                    await self.playout.drained()
+                    break
+                step_words, r.words = r.words, []
+                msg_turn = Turn("assistant", text=join_parts([s.text for s in step_words]), tool_calls=calls)
+                self.history.append(msg_turn)
+                r.said.append((msg_turn, step_words))
+                await self._call_tools(r, calls)
+                if self.reply is not r:
+                    return
+                self._start_next_step(r)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -320,6 +384,23 @@ class RealtimeSession:
                 self.history.append(Turn("assistant", text=full_text))
             self.reply = None
             await self._sync_playing()
+
+    async def _call_tools(self, r: Reply, calls: tuple[ToolCall, ...]) -> None:
+        r.rounds += 1
+        self.waiting = {c.id: self.loop.create_future() for c in calls}
+        outputs = list(self.waiting.values())
+        target = self._response(r)
+        while self.on_air is not target:
+            if self.reply is not r or target.cancelled:
+                return
+            await asyncio.sleep(0.005)
+        async with self.sending:
+            if self.reply is not r or target.cancelled or self.on_air is not target:
+                return
+            await self._send_calls(target, calls)
+        self._close_response(r, target)
+        async with asyncio.timeout(TOOL_TIMEOUT_S):
+            await asyncio.gather(*outputs)
 
     async def _play_clip(self, r: Reply, sid: int, clip: Clip) -> None:
         pcm = await clip.piece()
@@ -359,83 +440,3 @@ class RealtimeSession:
         with self.lock:
             if sid in r.reserved:
                 r.reserved[sid] = max(0.0, r.reserved[sid] - dur)
-
-    # ── Ordered Realtime response events (synchronized through Playout + sending lock) ──
-    def _response(self, r: Reply) -> Response:
-        if r.response is None:
-            resp = r.response = Response()
-            async def created() -> None:
-                async with self.sending:
-                    if resp.cancelled:
-                        return
-                    self.on_air = resp
-                    await self.send("response.created", response={"id": resp.id, "object": "realtime.response",
-                                                                  "status": "in_progress", "output": []})
-            self.playout.event(created)
-        return r.response
-
-    def _message(self, r: Reply, text: str) -> dict:
-        resp = self._response(r)
-        if resp.message is None:
-            msg = resp.message = {"id": new_id("item"), "response": resp, "words": [], "open": False}
-            async def opened() -> None:
-                async with self.sending:
-                    if resp.cancelled or self.on_air is not resp:
-                        return
-                    msg["open"] = True
-                    await self.send("response.output_item.added", response_id=resp.id, output_index=0, item={
-                        "id": msg["id"], "type": "message", "role": "assistant", "status": "in_progress", "content": []})
-                    await self.send("response.content_part.added", response_id=resp.id, output_index=0,
-                                    item_id=msg["id"], content_index=0, part={"type": "audio", "transcript": ""})
-            self.playout.event(opened)
-        msg = resp.message
-        if text:
-            async def words() -> None:
-                async with self.sending:
-                    if resp.cancelled or self.on_air is not resp:
-                        return
-                    msg["words"].append(text)
-                    await self.send("response.output_audio_transcript.delta", response_id=resp.id, item_id=msg["id"],
-                                    output_index=0, content_index=0, delta=text)
-            self.playout.event(words)
-        return msg
-
-    async def _send_audio(self, msg: dict, pcm: np.ndarray) -> None:
-        resp = msg["response"]
-        async with self.sending:
-            if resp.cancelled or self.on_air is not resp:
-                return
-            await self.send("response.output_audio.delta", response_id=resp.id, item_id=msg["id"],
-                            output_index=0, content_index=0,
-                            delta=base64.b64encode(self.wire_out.encode(pcm)).decode("ascii"))
-
-    def _close_response(self, r: Reply, resp: Response) -> None:
-        r.response = None
-        if not resp.closing:
-            resp.closing = True
-            self._end_response(resp)
-
-    def _end_response(self, resp: Response) -> None:
-        if resp.closing and not resp.filling:
-            self.playout.event(lambda: self._finish(resp, "completed"))
-
-    async def _finish(self, resp: Response, status: str, reason: str | None = None) -> None:
-        async with self.sending:
-            if self.on_air is not resp:
-                return
-            self.on_air = None
-            output, msg = [], resp.message
-            if msg is not None and msg["open"]:
-                transcript = "".join(msg["words"])
-                at = {"response_id": resp.id, "output_index": 0, "item_id": msg["id"], "content_index": 0}
-                item = {"id": msg["id"], "type": "message", "role": "assistant",
-                        "status": "completed" if status == "completed" else "incomplete",
-                        "content": [{"type": "output_audio", "transcript": transcript}]}
-                await self.send("response.output_audio.done", **at)
-                await self.send("response.output_audio_transcript.done", **at, transcript=transcript)
-                await self.send("response.content_part.done", **at, part={"type": "audio", "transcript": transcript})
-                await self.send("response.output_item.done", response_id=resp.id, output_index=0, item=item)
-                output.append(item)
-            details = {"status_details": {"type": status, "reason": reason}} if status != "completed" else {}
-            await self.send("response.done", response={"id": resp.id, "object": "realtime.response",
-                                                       "status": status, "output": output, "usage": None, **details})
