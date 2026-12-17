@@ -396,7 +396,16 @@ class Articulation(Correction):
         sent = call.sent if own else self.sent
         committed = call.stream.committed
         pending = committed[sent:]
-        cut = len(pending) if drain else last_mark(pending, committed[:sent], call.marks)
+        if drain:
+            cut = len(pending)
+        elif sent > 0 and call.marks != SENTENCE_END:
+            # Audio is already playing: split on full sentences early, or hold commas until a natural phrase forms.
+            cut = last_mark(pending, committed[:sent], SENTENCE_END)
+            if cut < self.config.emit_min_chars:
+                clause = last_mark(pending, committed[:sent], call.marks)
+                cut = clause if clause >= max(self.config.emit_min_chars, 16) else 0
+        else:
+            cut = last_mark(pending, committed[:sent], call.marks)
         if not cut or not (drain or cut >= self.config.emit_min_chars) or not speakable(pending[:cut]):
             return  # nothing to say alone stays unsent: it leaves with the next text (word spacing)
         if own:

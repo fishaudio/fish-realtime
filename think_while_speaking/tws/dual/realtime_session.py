@@ -24,7 +24,10 @@ from tws.model.tools import ToolCall, normalize_openai_tools
 from tws.runtime.loop import Turn
 
 log = logging.getLogger("tws.realtime")
-INSTRUCTIONS = "You are a helpful voice assistant. Keep your replies short and conversational."
+INSTRUCTIONS = (
+    "You are a helpful real-time voice assistant speaking live over audio, not text chat. "
+    "Keep replies natural, concise, and conversational in the user's language, without forced laughs or filler."
+)
 CHAR_S = 0.088
 TOOL_TIMEOUT_S = 120.0
 

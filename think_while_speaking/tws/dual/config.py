@@ -25,6 +25,7 @@ JOINT_MODES = ("serial", "interleave", "batch")
 # the first segment is prepared during an eager turn end and held until commit.
 ENGINE = {"joint": "serial", "listen_ahead": False, "first_segment": "think_first", "draft_one_segment": True,
           "first_think_tokens": 240, "think_first_tokens": 320, "pace_tokens": 80, "pace_max_tokens": 128,
+          "first_min_segment_tokens": 8, "min_segment_tokens": 16, "emit_min_chars": 8,
           "content_gate": False}
 
 
