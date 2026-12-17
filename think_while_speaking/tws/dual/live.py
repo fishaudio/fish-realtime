@@ -426,7 +426,7 @@ class LiveSession:
         self.engine.cancel(g)
         self.reserved[g].clear()
         played = self.ledger.played_text(g)
-        if consumed > 0 or (status != "cancelled" and played):  # keep interrupted (even partial seg 0) for after_cut; skip silent failures
+        if played:  # drop empty/unheard turns; non-empty interrupted turns carry [interrupted by user] in render_turns
             self.history.append(Turn("assistant", text=played, interrupted=status == "cancelled"))
         self.status[g] = status
         if self.active == g:

@@ -130,7 +130,8 @@ def check_streamed_cut() -> dict:
     live.run(FileMic([Clip(noise(0.64))], tail_seconds=6.0))
     seg, span = live.ledger.segments[0], next(s for s in live.player.spans if s["generation"] == 1)
     assert seg.interrupted and span["cut"] and abs(span["end"] - span["start"] - 0.1) < 1e-3, (seg, span)
-    assert of(live, "turn_cancelled", 1)[0]["interrupted"] == [0] and live.history[-1].text == "", live.history
+    assert of(live, "turn_cancelled", 1)[0]["interrupted"] == [0] and not any(
+        t.role == "assistant" for t in live.history), live.history
     assert abs(live.player.consumed[1] - 0.1) < 1e-6 and not of(live, "segment_queued", 1), live.player.consumed
     return {"streamed_cut": {"interrupted": seg.interrupted, "cut": span["cut"]}}
 
