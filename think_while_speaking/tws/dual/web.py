@@ -469,12 +469,13 @@ async def serve_forever(service: VoiceService, host: str, port: int) -> None:
 
 def main() -> None:
     from tws.dual.atd import DEFAULT_ATD_URL
+    from tws.dual.realtime_session import INSTRUCTIONS
     from tws.model.openai_chat import DEFAULT_THINKER_MODEL, DEFAULT_THINKER_URL
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     for flag, kw in [("--thinker-url", {"default": os.environ.get("THINKER_URL", DEFAULT_THINKER_URL)}),
                      ("--thinker-model", {"default": os.environ.get("TWS_MODEL", DEFAULT_THINKER_MODEL)}),
                      ("--thinker-key-env", {"default": "THINKER_API_KEY"}), ("--tokenizer", {"default": ""}),
-                     ("--instructions", {"default": ""}), ("--mock", {"action": "store_true"}),
+                     ("--instructions", {"default": INSTRUCTIONS}), ("--mock", {"action": "store_true"}),
                      ("--turn-taking", {"choices": ["atd", "vad"], "default": "atd"}),
                      ("--atd-url", {"default": os.environ.get("ATD_URL", DEFAULT_ATD_URL)}),
                      ("--max-think", {"type": int, "default": 8192}), ("--tts-key-env", {"default": "FISH_API_KEY"}),
