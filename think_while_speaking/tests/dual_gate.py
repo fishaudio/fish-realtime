@@ -16,7 +16,7 @@ TAPE = "红色。蓝色。绿色。"
 
 
 def run(gate=None) -> tuple[DualTurn, list[str]]:
-    turn = DualTurn(PausingTape(TAPE, set()), config(opening="", first_segment="think_first", first_think_tokens=1,
+    turn = DualTurn(PausingTape(TAPE, set()), config(first_segment="think_first", first_think_tokens=1,
                     think_first_tokens=1, min_segment_tokens=1, content_gate=True), USER, think=True)
     if gate is not None:
         turn._gate = gate

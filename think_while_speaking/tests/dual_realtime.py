@@ -98,7 +98,7 @@ async def _start_realtime(atd_url: str, thinker_url: str, model, max_sessions: i
         voice="", voice_text="", mock=False,
     )
     adapter = OpenAIChatAdapter(thinker_url, model="scripted", text=model, max_new_tokens=2048)
-    cfg = load_dual(**{**ENGINE, "opening": "", "first_think_tokens": first_think,
+    cfg = load_dual(**{**ENGINE, "first_think_tokens": first_think,
                        "think_first_tokens": think_first, "pace_tokens": 12, "pace_max_tokens": 24,
                        "min_segment_tokens": 6, "max_segment_tokens": 30, "seconds_per_char": sec_per_char})
     app = web.Application()
@@ -318,7 +318,7 @@ async def scenario_wire_and_accounting() -> dict:
 
     from tws.model.mock import MockAdapter
     sess = RealtimeSession(_DummyWS(), _DummyATD(), MockAdapter(),
-                           load_dual(first_segment="speak_first", opening="", joint="serial"), two_piece_tts)
+                           load_dual(first_segment="speak_first", joint="serial"), two_piece_tts)
     try:
         r = Reply(1, None)
         r.committed.set()

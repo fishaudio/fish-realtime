@@ -332,7 +332,7 @@ def check_atd_internal_timeout_and_timing() -> dict:
 
     # 3. Unreachable barge_audio in demo.run_wav terminates cleanly without waiting 180 s
     adapter = ScriptedThinker()
-    cfg = load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
+    cfg = load_dual(first_segment="speak_first", think_mode="always", joint="serial")
     with tempfile.TemporaryDirectory() as d:
         t0 = time.monotonic()
         res = run_wav(adapter, cfg, silent_speech(0.01), np.full(RATE, 0.1, np.float32), Path(d),

@@ -175,7 +175,7 @@ class FakeChatServer:
 
 
 def drive(adapter, history=USER, **kw):
-    turn = DualTurn(adapter, config(opening="", joint="serial", first_think_tokens=9, think_first_tokens=18, **kw),
+    turn = DualTurn(adapter, config(joint="serial", first_think_tokens=9, think_first_tokens=18, **kw),
                     history, think=True)
     chunks = []
     for _ in range(20000):
@@ -222,7 +222,7 @@ def check_cancel() -> dict:
     srv = FakeChatServer(TapeThinker(TAPE), delay=0.05)
     adapter = OpenAIChatAdapter(srv.url, text=TapeThinker(TAPE))
     cancelled = [False]
-    turn = DualTurn(adapter, config(opening="", joint="serial"), USER, think=True, stop=lambda: cancelled[0])
+    turn = DualTurn(adapter, config(joint="serial"), USER, think=True, stop=lambda: cancelled[0])
     try:
         turn.step_think(2)
         turn.begin_call()
@@ -318,7 +318,7 @@ def check_catch_up() -> dict:
 
         OpenAIChatSession.ready, DualTurn.step_think, DualTurn.begin_call = ready, step_think, begin_call
         try:
-            dual = DualEngine(adapter, config(opening="", joint="serial", listen_ahead=False, first_think_tokens=9,
+            dual = DualEngine(adapter, config(joint="serial", listen_ahead=False, first_think_tokens=9,
                                               think_first_tokens=18), sink,
                               log=lambda e, **f: events.append({"event": e, **f}))
             dual.start(1, USER, True)
@@ -386,7 +386,7 @@ def check_length_continue_during_wait() -> dict:
 
     sink = HeldSink()
     try:
-        dual = DualEngine(adapter, config(opening="", joint="serial", listen_ahead=False, first_think_tokens=9,
+        dual = DualEngine(adapter, config(joint="serial", listen_ahead=False, first_think_tokens=9,
                                           think_first_tokens=18, max_pending_segments=2), sink,
                           log=lambda e, **f: events.append({"event": e, **f}))
         dual.start(1, USER, True)

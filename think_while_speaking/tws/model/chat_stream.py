@@ -30,10 +30,12 @@ class ChatStream:
         self.adapter = adapter
         self.ids: list[int] = []
         self.tool_calls: tuple[ToolCall, ...] = ()
+        self.tool_blocked = False
         self.finished = self._backend_done = self.length_cut = self.aborted = False
         self.ended_at: float | None = None
         self.error: str | None = None
         self._buf, self._saw_reasoning, self._closed_think = "", False, False
+        self._server_parses = bool(server_parses)
         self.cond, self._done_ev = threading.Condition(), threading.Event()
         self._task: asyncio.Task | None = None
         payload, self._is_think = build_chat_payload(
@@ -158,8 +160,12 @@ class ChatStream:
             if reasoning:
                 self._saw_reasoning = True
                 self._emit_ids(self.adapter.tokenize(reasoning))
+            if self._server_parses and delta.get("tool_calls"):
+                self._closed_think = self._backend_done = True
+                self._emit_ids([sp.think_close])
+                return
             if content:
-                if self._saw_reasoning:
+                if self._saw_reasoning or self._server_parses:
                     self._closed_think = self._backend_done = True
                     self._emit_ids([sp.think_close])
                     return
@@ -182,7 +188,7 @@ class ChatStream:
             return
         if delta.get("tool_calls"):
             if self._block_tools:
-                self._backend_done = True
+                self.tool_blocked = self._backend_done = True
                 return
             if self._allow_tools:
                 for part in delta["tool_calls"]:
@@ -213,13 +219,13 @@ class ChatStream:
         if words:
             self._emit_ids(self.adapter.tokenize(words))
         if self._raw_tools.calling and self._block_tools:
-            self._backend_done = True
+            self.tool_blocked = self._backend_done = True
 
-    def _finish_answer_tools(self) -> None:
+    def _finish_answer_tools(self, *, finalize: bool = True) -> None:
         if self._raw_tools is not None and not self._raw_tools.calling and self._raw_tools.text:
             self._emit_ids(self.adapter.tokenize(self._raw_tools.rest()))
             self._raw_tools.text = ""
-        if self._allow_tools and not self.tool_calls:
+        if finalize and self._allow_tools and not self.tool_calls:
             self.tool_calls = finalize_tool_calls(self._delta_calls, self._raw_tools)
 
     def _flush_tail(self, finish_reason: str | None, stop_reason) -> None:
@@ -228,14 +234,14 @@ class ChatStream:
         if self._is_think:
             out = self.adapter.tokenize(tail) if tail else []
             if not self._closed_think and (stop_reason == THINK_CLOSE_TAG or (
-                    self._saw_reasoning and finish_reason == "stop")):
+                    (self._saw_reasoning or self._server_parses) and finish_reason in ("stop", "tool_calls"))):
                 out.append(sp.think_close)
                 self._closed_think = True
             self._emit_ids(out, length_cut=(finish_reason == "length"))
             return
         if tail:
             self._emit_answer(tail)
-        self._finish_answer_tools()
+        self._finish_answer_tools(finalize=(finish_reason != "length"))
         self._emit_ids([], length_cut=(finish_reason == "length"))
 
     def get(self, i: int, check: Callable[[], None]) -> int | None:

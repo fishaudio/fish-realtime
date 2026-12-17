@@ -10,8 +10,9 @@ for TTS clause by clause through ``outbox``. ``step_answer`` runs one whole call
 
 Contexts are built in four ways:
 
-- the opener (speak_first, no fixed opening): a clone of F's cache closed with
-  ``OPEN_NOTE`` (one short, non-conclusive sentence) and ``\n</think>\n\n``;
+- the opener (``speak_first``, zero hardcoded scripts): base history (100% audio + KV prefix
+  cache) plus a trailing user turn carrying ``OPEN_NOTE`` and a closed assistant ``<think>``
+  guard (``OPEN_THINK_GUARD`` + ``SPOKEN_STYLE``), running concurrently with F;
 - while F still thinks, every A call starts from a clone of F's current cache, closes the
   thinking in place with ``pace.MID_FIRST`` / ``pace.MID_NEXT`` and ``\n</think>\n\n``, and feeds
   the whole answer so far (Way A: keeps the default chat template and hits prefix cache on all audio
@@ -19,9 +20,10 @@ Contexts are built in four ways:
   means it waits for more thinking, never that the answer is over;
 - once F has closed its thinking (the model decoded ``</think>``, or ``max_think_tokens``
   was reached), one final-continuation session closes F's own block with the "finished"
-  (``pace.FINAL_NOTE``) or "cut off" (``LIMIT_NOTE``) note, feeds the answer so far and decodes
-  the rest (the conclusion, or a correction) in F's own answer turn, call after call; its turn
-  end ends the turn;
+  (``pace.FINAL_NOTE`` / ``FINAL_NOTE_AFTER_OPENER``) or "cut off" (``LIMIT_NOTE`` /
+  ``LIMIT_NOTE_AFTER_OPENER``) note, feeds the answer so far and decodes the rest in F's own
+  answer turn, call after call (with a one-shot ``final_rescue`` if an opener-only EOS occurs
+  without substantive speech or tool calls); its turn end ends the turn;
 - without thinking, one session whose think block holds only the spoken style decodes the
   whole answer.
 
@@ -65,10 +67,10 @@ from typing import Callable, Sequence
 import torch
 
 from tws.dual.answer import AnswerText, vocab_of
+from tws.dual.boundary import SEGMENT_PUNCT, completes_boundary
 from tws.dual.config import DualConfig
-from tws.dual.pace import SPOKEN_STYLE, Pace
-from tws.dual.speak import (BANNED, CLOSE_THINK, SEGMENT_PUNCT, Articulation, Call, close_session,
-                                         completes_boundary, fork)
+from tws.dual.pace import OPEN_NOTE, OPEN_THINK_GUARD, SPOKEN_STYLE, Pace
+from tws.dual.speak import BANNED, CLOSE_THINK, Articulation, Call, close_session, fork
 from tws.model.adapter import AudioPiece, ModelAdapter, Piece, TextPiece
 from tws.model.template import THINK_OPEN
 from tws.runtime.loop import Turn
@@ -189,6 +191,8 @@ class DualTurn(Articulation):
         self.ended_by: str | None = None  # "turn_end", "limit" or "hook"
         self.speaker: Session | None = None  # final continuation / no-think session
         self.rest_started = False  # the final continuation (or the no-think answer) has begun
+        self.final_rescued = False  # one-shot rescue after opener-only empty final EOS
+        self.rescue_next = False  # next final call is the one-shot rescue continuation
         self.language: str | None = None  # the user's language for A's requests (``speak._language``)
         self.correction: dict | None = None  # a correction waiting to be spoken (``correct``)
         self.said_check: dict | None = None  # what the check found and did (``correct``)
@@ -254,6 +258,22 @@ class DualTurn(Articulation):
         self._check()
         session.feed_ids(ids)
         self._check()
+
+    def _opener_session(self) -> Session:
+        """MPS v2 opener session: base history (shared audio + KV prefix cache) + trailing user
+        ``OPEN_NOTE`` + closed ``<think>`` guard (``OPEN_THINK_GUARD`` + ``SPOKEN_STYLE``)."""
+        pieces = render_turns(self.adapter, self.history, self.config.system_prompt, self._check, self.encoded)
+        tail = (self.adapter.tokenize(USER_OPEN) + self.vocab.safe_ids(OPEN_NOTE)
+                + self.adapter.tokenize("<|im_end|>\n" + ASSISTANT_OPEN + THINK_OPEN)
+                + self.vocab.safe_ids(OPEN_THINK_GUARD + "\n" + SPOKEN_STYLE)
+                + self.adapter.tokenize(CLOSE_THINK))
+        session = self.adapter.new_session() if hasattr(self.adapter, "new_session") else Session(self.adapter)
+        if hasattr(session, "configure_tools"):
+            session.configure_tools(self.tools, self.history, bool(self.config.system_prompt))
+        self._check()
+        session.feed(pieces + [TextPiece(tail)])
+        self._check()
+        return session
 
     def _prefill(self) -> None:
         """One feed of the whole prompt, ending with the opening of the think block (or the

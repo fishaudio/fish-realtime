@@ -69,10 +69,15 @@ class ScriptedToolChatServer:
                     in_think = THINK_CLOSE_TAG in set(body.get("stop") or ())
                     if in_think:
                         txt = ("已拿到结果。" * 6) if has_tool_result else ("先想一下。" * 8)
-                        for ch in txt:
-                            self._sse({"choices": [{"index": 0, "delta": {"content": ch}, "finish_reason": None}]})
-                        self._sse({"choices": [{"index": 0, "delta": {"content": THINK_CLOSE_TAG},
-                                                "finish_reason": "stop", "stop_reason": THINK_CLOSE_TAG}]})
+                        if srv.server_parses:
+                            for ch in txt:
+                                self._sse({"choices": [{"index": 0, "delta": {"reasoning_content": ch}, "finish_reason": None}]})
+                            self._sse({"choices": [{"index": 0, "delta": {"content": "x"}, "finish_reason": "stop"}]})
+                        else:
+                            for ch in txt:
+                                self._sse({"choices": [{"index": 0, "delta": {"content": ch}, "finish_reason": None}]})
+                            self._sse({"choices": [{"index": 0, "delta": {"content": THINK_CLOSE_TAG},
+                                                    "finish_reason": "stop", "stop_reason": THINK_CLOSE_TAG}]})
                     else:
                         last = msgs[-1]["content"]
                         is_mid = "思考尚未完成" in last
@@ -208,7 +213,7 @@ def check_mid_block_and_final_tools(server_parses: bool = False) -> dict:
     srv = ScriptedToolChatServer(server_parses=server_parses)
     ad = OpenAIChatAdapter(srv.url, text=ScriptedThinker(), server_parses=server_parses)
     try:
-        cfg = config(opening="", joint="serial", first_segment="think_first",
+        cfg = config(joint="serial", first_segment="think_first",
                      first_think_tokens=15, think_first_tokens=30, pace_tokens=60, pace_max_tokens=120)
         turn = DualTurn(ad, cfg, USER, think=True, tools=TOOLS_CHAT)
         while not turn.done:

@@ -21,6 +21,7 @@ emit_min_chars: 4               # a TTS chunk leaves at a clause mark once it ha
 joint: batch                    # F during an A call: serial | interleave | batch (dual.joint)
 seconds_per_char: 0.2
 think_mode: auto                # always | never | auto
-opening: ""                     # fixed text instead of the generated opener (speak_first only)
+opener_max_tokens: 20           # soft token target for dynamic speak_first opener
+opener_grace_tokens: 12         # grace window after soft target for a safe punctuation boundary
 temperature: 0.0
 hold_chars: 48

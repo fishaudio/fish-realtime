@@ -28,6 +28,7 @@ from tws.dual.realtime_session import INSTRUCTIONS, RealtimeSession
 from tws.dual.realtime_wire import AsyncATD
 from tws.dual.web import PACES
 from tws.model.openai_chat import DEFAULT_THINKER_MODEL, DEFAULT_THINKER_URL, OpenAIChatAdapter
+from tws.policy.config import FIRST_SEGMENT_MODES
 
 ARGS, SESSIONS, HTTP, ADAPTER, TTS_OBJ, CONFIG = (
     web.AppKey(n, object) for n in ("args", "sessions", "http", "adapter", "tts", "config")
@@ -48,6 +49,9 @@ def parser() -> argparse.ArgumentParser:
                      ("--server-parses", {"action": "store_true"}),
                      ("--max-think", {"type": int, "default": 8192}),
                      ("--pace", {"choices": list(PACES), "default": "240/320"}),
+                     ("--first-segment", {"choices": list(FIRST_SEGMENT_MODES), "default": "think_first"}),
+                     ("--opener-max-tokens", {"type": int, "default": 20}),
+                     ("--opener-grace-tokens", {"type": int, "default": 12}),
                      ("--tts", {"choices": ["server", "fish", "silent"], "default": "server"}),
                      ("--tts-key-env", {"default": "FISH_API_KEY"}), ("--mock", {"action": "store_true"})]:
         p.add_argument(flag, **kw)
@@ -94,7 +98,8 @@ async def _start(app: web.Application) -> None:
         if args.mock:
             from tws.model.mock import MockAdapter
             adapter = MockAdapter()
-            cfg = load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial",
+            cfg = load_dual(first_segment=args.first_segment, opener_max_tokens=args.opener_max_tokens,
+                            opener_grace_tokens=args.opener_grace_tokens, think_mode="always", joint="serial",
                             temperature=args.temperature)
             tts = silent_speech(0.05)
         else:
@@ -104,7 +109,9 @@ async def _start(app: web.Application) -> None:
                 server_parses=args.server_parses)
             closables.append(adapter)
             cfg = load_dual(**{**ENGINE, "max_think_tokens": args.max_think, "first_think_tokens": need,
-                               "think_first_tokens": cap, "temperature": args.temperature})
+                               "think_first_tokens": cap, "first_segment": args.first_segment,
+                               "opener_max_tokens": args.opener_max_tokens,
+                               "opener_grace_tokens": args.opener_grace_tokens, "temperature": args.temperature})
             tts = silent_speech(0.05) if args.tts == "silent" else build_tts(
                 args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text, args.tts_key_env, args.fish_key_file)
             if hasattr(tts, "close"):

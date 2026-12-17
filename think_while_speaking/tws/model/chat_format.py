@@ -213,4 +213,5 @@ def build_chat_payload(adapter, ids: Sequence[int], audio: Sequence[str],
     messages.append({"role": "assistant", "content": normalize_closed_assistant(open_assistant)})
     payload["add_generation_prompt"] = False
     payload["continue_final_message"] = True
+    payload["chat_template_kwargs"] = {"enable_thinking": False}
     return payload, False

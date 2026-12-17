@@ -24,7 +24,8 @@ from dataclasses import dataclass, field
 import torch
 
 from tws.dual.config import load_dual
-from tws.dual.pace import FINAL_NOTE, LIMIT_NOTE, MID_FIRST, MID_NEXT, OPEN_NOTE, SPOKEN_STYLE
+from tws.dual.pace import (FINAL_NOTE, FINAL_NOTE_AFTER_OPENER, LIMIT_NOTE, LIMIT_NOTE_AFTER_OPENER,
+                           MID_FIRST, MID_NEXT, OPEN_NOTE, OPEN_THINK_GUARD, SPOKEN_STYLE)
 from tws.dual.speak import CLOSE_THINK as CLOSE
 from tws.dual.spoken import SpokenText
 from tws.dual.turn import CLOSE_THINK, DualTurn, render_context, wants_thinking
@@ -160,13 +161,9 @@ class TapeAdapter(ScriptedThinker):
         return self._logits(self.tape[k] if 0 <= k < len(self.tape) else self.special.im_end)
 
 
-OPENING = "嗯，我想一下。"  # the opening the checks below configure (none by default)
-
-
 def config(**kw):
     base = {"min_segment_tokens": 6, "max_segment_tokens": 30, "think_step_tokens": 6, "think_mode": "always",
-            "pace_tokens": 12, "pace_max_tokens": 24,
-            "opening": OPENING}
+            "pace_tokens": 12, "pace_max_tokens": 24, "opener_max_tokens": 64, "opener_grace_tokens": 16}
     return load_dual(None, **{**base, **kw})
 
 
@@ -197,21 +194,27 @@ def drive(adapter, cfg, think: bool = True, checks: bool = True) -> DualTurn:
 def check_context(call, pending: str, unfinished: bool) -> None:
     """Assistant block: think, one closing tag, then the answer as it stood before this call
     (unfinished character bytes, if any, decode as U+FFFD). Every call (including mid-thought
-    Way A ``think`` calls) closes F's own think block in place with its note + spoken style."""
+    Way A ``think`` calls) closes F's own think block in place with its note + spoken style;
+    the MPS v2 ``opener`` puts ``OPEN_NOTE`` in a trailing user turn and ``OPEN_THINK_GUARD``
+    inside its closed ``<think>`` block."""
     tail = call.context[call.context.rindex("<|im_start|>assistant\n"):]
     assert tail.count("</think>") == 1, tail
     m = re.fullmatch(r"<\|im_start\|>assistant\n<think>\n(.*?)\n?</think>\n\n(.*)", tail, re.S)
     answer = m.group(2).rstrip("\ufffd") if m and unfinished else m and m.group(2)
     assert m and answer == pending, (tail[-200:], pending)
+    if call.kind == "opener":
+        assert f"<|im_start|>user\n{OPEN_NOTE}<|im_end|>\n" in call.context, call.context[-260:]
+        assert m.group(1) == f"{OPEN_THINK_GUARD}\n{SPOKEN_STYLE}", m.group(1)
+        return
     if call.kind == "think":
         ask = MID_NEXT if pending.strip() else MID_FIRST
         assert m.group(1).endswith(ask + SPOKEN_STYLE), m.group(1)[-160:]
         return
-    note = {"answer": "", "opener": OPEN_NOTE, "final": FINAL_NOTE}[call.kind] if call.reason != "limit_final" \
-        else LIMIT_NOTE
-    assert m.group(1).endswith(note + SPOKEN_STYLE), m.group(1)[-120:]  # A's note, never F's own text
     if call.kind == "answer":
         assert m.group(1) == SPOKEN_STYLE, m.group(1)
+        return
+    allowed = (LIMIT_NOTE, LIMIT_NOTE_AFTER_OPENER) if call.reason == "limit_final" else (FINAL_NOTE, FINAL_NOTE_AFTER_OPENER)
+    assert any(m.group(1).endswith(n + SPOKEN_STYLE) for n in allowed), m.group(1)[-160:]
 
 
 def kinds(turn: DualTurn) -> list[str]:
@@ -222,8 +225,8 @@ def check_paths() -> dict:
     out = {}
     cfg = config()
     turn = drive(ScriptedThinker(), cfg)
-    assert kinds(turn)[0] == "opening" and turn.calls[0].text == cfg.opening, kinds(turn)
-    assert turn.committed.count(cfg.opening) == 1 and kinds(turn).count("opening") == 1
+    assert kinds(turn)[0] == "opener" and turn.calls[0].text == OPENER, kinds(turn)
+    assert turn.committed.count(OPENER) == 1 and kinds(turn).count("opener") == 1
     early = [c for c in turn.calls if c.kind == "think"]
     assert len(early) >= 2 and turn.closed_by == "model" and turn.final_contexts == 1, turn.describe()
     assert turn.ended_by == "turn_end" and turn.committed.endswith(CONCLUSION), turn.describe()
@@ -233,15 +236,15 @@ def check_paths() -> dict:
     late = [n for n in range(1, len(STEPS) + 1) if f"步骤{n}：" not in seen_then]
     assert any(f"第{n}步" in c.text for c in early[1:] for n in late), (seen_then, turn.describe())
     # A neither pads nor repeats, and every call after the first saw new thinking (pacing).
-    body = turn.committed[len(cfg.opening):]
-    assert FILLER not in body and all(body.count(c) == 1 for c in CLAUSES if c != FILLER), body
+    body = turn.committed[len(OPENER):]
+    assert FILLER not in body and all(body.count(c) == 1 for c in CLAUSES if c not in (FILLER, OPENER)), body
     assert all(c.new_tokens >= cfg.pace_tokens and c.reason in ("boundary", "cap") for c in early[1:]), \
         [(c.think_tokens, c.new_tokens, c.reason) for c in early]
     out["speak_first"] = kinds(turn)
 
     turn = drive(ScriptedThinker(), config(first_segment="think_first", think_first_tokens=40))
     assert turn.calls[0].kind == "think" and turn.calls[0].think_tokens >= 40, turn.describe()
-    assert "opening" not in kinds(turn) and turn.final_contexts == 1, turn.describe()
+    assert "opener" not in kinds(turn) and turn.final_contexts == 1, turn.describe()
     out["think_first"] = kinds(turn)[:3]
 
     turn = drive(ScriptedThinker(), config(first_segment="think_first", first_think_tokens=10_000, think_first_tokens=10_000))
@@ -263,9 +266,7 @@ def check_paths() -> dict:
 
 
 class OpeningEchoThinker(ScriptedThinker):
-    """Would end the turn right after the fixed opening, or before saying anything when there
-    is none (when the previous, interrupted assistant turn held only the opening);
-    otherwise the scripted thinker."""
+    """Would end the turn right after the opener, or before saying anything when none was spoken."""
 
     def __init__(self, opening: str) -> None:
         super().__init__()
@@ -281,20 +282,18 @@ class OpeningEchoThinker(ScriptedThinker):
 def check_opening_is_not_an_answer() -> dict:
     out = {}
     for name, cfg in (("speak_first", config()), ("closed_first", config(think_step_tokens=400)),
-                      ("no_opening", config(opening="")), ("no_opening_no_think", config(opening=""))):
-        turn = drive(OpeningEchoThinker(cfg.opening), cfg, think=not name.endswith("no_think"))
-        body = turn.committed[len(cfg.opening):]
-        assert turn.committed.startswith(cfg.opening) and body.startswith(OPENER[:4]), turn.describe()
-        # while F thinks A may wait (say nothing); the turn still ends only after real words
-        assert body.strip() and turn.ended_by == "turn_end", turn.describe()
+                      ("think_first", config(first_segment="think_first")), ("no_think", config())):
+        want_open = OPENER if name in ("speak_first", "closed_first") else ""
+        turn = drive(OpeningEchoThinker(want_open), cfg, think=(name != "no_think"))
+        body = turn.committed[turn.opening_chars:]
+        assert turn.committed.startswith(want_open) and body.strip() and turn.ended_by == "turn_end", turn.describe()
         out[name] = [c.kind for c in turn.calls[:3]]
     return {"opening_is_not_an_answer": out}
 
 
 def check_first_segment() -> dict:
-    """Without a fixed opening A opens with a generated opener before any thought, sealed as
-    the opening (the cut rules themselves: ``tests.dual_joint``)."""
-    turn = drive(ScriptedThinker(), config(opening=""))
+    """In speak_first A opens with a dynamic generated opener before any thought, sealed as the opening."""
+    turn = drive(ScriptedThinker(), config())
     first = turn.calls[0]
     assert first.kind == "opener" and first.think_tokens == 0 and first.text and first.reason == "speak_first", \
         turn.describe()
@@ -381,13 +380,15 @@ def check_hook() -> dict:
     assert len(calls) == 2, calls
     kept = []
     register_final_continuation("smoke-utf8", lambda r: kept.append(r.kept_answer) or "word " * 30)
-    turn = drive(ReplacingThinker(), config(final_continuation="smoke-utf8", max_think_tokens=1, opening="",
-                                            max_continuation_tokens=5, max_segment_tokens=8), checks=False)
+    turn = drive(ReplacingThinker(), config(final_continuation="smoke-utf8", first_segment="think_first",
+                                            first_think_tokens=1, think_first_tokens=1, max_think_tokens=2,
+                                            think_step_tokens=1, max_continuation_tokens=5, max_segment_tokens=8),
+                 checks=False)
     final = [c.text for c in turn.calls if c.kind == "final"]
     assert kept == ["好的"] and final == ["word "] and turn.committed == "好的word ", (kept, final, turn.committed)
     # The hook says the first words: its first segment ends early, later ones keep the minimum.
     register_final_continuation("smoke-first", lambda r: "ab,cd,efghij,klmnop")
-    turn = drive(ScriptedThinker(), config(final_continuation="smoke-first", opening="", first_segment="think_first",
+    turn = drive(ScriptedThinker(), config(final_continuation="smoke-first", first_segment="think_first",
                                            max_think_tokens=1, first_min_segment_tokens=2, min_segment_tokens=8,
                                            max_segment_tokens=20), checks=False)
     first = [c.text for c in turn.calls if c.kind == "final"]
@@ -404,9 +405,9 @@ class MarkupThinker(ReplacingThinker):
     which may already be the processed (spoken) form of what it wrote before. Detokenizes like
     the real tokenizer (an unfinished character becomes U+FFFD)."""
 
-    def __init__(self, opening: str, think: str = "先想。先想。") -> None:
+    def __init__(self, opener: str = "", think: str = "先想。先想。") -> None:
         super().__init__()
-        self.opening, self.think_text = opening.encode(), think.encode()
+        self.opener, self.think_text = opener.encode(), think.encode()
 
     def _next(self, ids: list[int]) -> torch.Tensor:
         seq = self._bytes(ids)
@@ -417,7 +418,9 @@ class MarkupThinker(ReplacingThinker):
             return self._logits(self.think_text[len(body)] if len(body) < len(self.think_text)
                                 else self.special.think_close)
         answer = answer.lstrip(b"\n")
-        answer = answer[len(self.opening):] if answer.startswith(self.opening) else answer
+        if self.opener and OPEN_THINK_GUARD.encode() in think:
+            return self._logits(self.opener[len(answer)] if len(answer) < len(self.opener) else self.special.im_end)
+        answer = answer[len(self.opener):] if self.opener and answer.startswith(self.opener) else answer
         # Visible answer = processed form of MARKUP[:j] (committed text plus pending tail),
         # followed by raw MARKUP[j:] decoded since the last commit.
         for j in range(len(MARKUP), -1, -1):
@@ -432,12 +435,12 @@ class MarkupThinker(ReplacingThinker):
 
 def check_spoken() -> dict:
     out = {}
-    for name, think, opening in (("no_think", False, ""), ("speak_first", True, "嗯，我想一下。")):
-        cfg = config(opening=opening, max_segment_tokens=10, min_segment_tokens=4, think_step_tokens=2,
+    for name, think, opener in (("no_think", False, ""), ("speak_first", True, "嗯，我想一下。")):
+        cfg = config(max_segment_tokens=10, min_segment_tokens=4, think_step_tokens=2,
                      first_think_tokens=3)  # a substantive call before F closes (after 9 of its 12 bytes)
-        turn = drive(MarkupThinker(opening), cfg, think=think)
+        turn = drive(MarkupThinker(opener), cfg, think=think)
         texts = [c.text for c in turn.calls]
-        assert turn.committed == opening + SPOKEN and "".join(texts) == turn.committed, (turn.committed, texts)
+        assert turn.committed == opener + SPOKEN and "".join(texts) == turn.committed, (turn.committed, texts)
         assert not any(c in turn.committed for c in CONTROL) and "" in texts, texts
         out[name] = {"rollbacks": turn.rollbacks, "segments": len(texts),
                      "think_segments": sum(c.kind == "think" for c in turn.calls)}
@@ -459,7 +462,7 @@ def check_after_cut() -> dict:
     """After a cut-off answer, the kept played prefix carries [interrupted by user] and the next
     turn still thinks while speaking."""
     history = [*USER, Turn("assistant", text="第1步是读题，", interrupted=True), Turn("user", text="换个问题。")]
-    turn = DualTurn(ScriptedThinker(), config(first_segment="think_first", opening=""), history, True)
+    turn = DualTurn(ScriptedThinker(), config(first_segment="think_first"), history, True)
     for _ in range(5000):
         if turn.done:
             break
