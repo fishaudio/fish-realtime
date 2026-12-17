@@ -25,7 +25,7 @@ import torch
 
 from tws.dual.config import load_dual
 from tws.dual.pace import FINAL_NOTE, LIMIT_NOTE, MID_FIRST, MID_NEXT, OPEN_NOTE, SPOKEN_STYLE
-from tws.dual.speak import ASK_OPEN, CLOSE_THINK as CLOSE
+from tws.dual.speak import CLOSE_THINK as CLOSE
 from tws.dual.spoken import SpokenText
 from tws.dual.turn import CLOSE_THINK, DualTurn, render_context, wants_thinking
 from tws.model.adapter import Piece, TextPiece
@@ -97,9 +97,6 @@ class ScriptedThinker(MockAdapter):
             return self._logits(self.special.im_end)
         body = seq[at + len(head):]
         think, closed, answer = body.partition(b"</think>")
-        if closed and not think.strip() and seq[:seq.rfind(b"<|im_start|>user\n", 0, at)].endswith(
-                ASK_OPEN.encode()[:-len(b"<|im_start|>user\n")]):  # A's request or a check: F's thinking is before it
-            think = seq[seq.rfind(head, 0, at) + len(head):].partition(b"</think>")[0]
         if not closed:  # thinking: follow the script, then close (or re-check forever)
             script = (THINK if self.closes_thinking else THINK + RECHECK * 200).encode()
             if len(body) < len(script) and script.startswith(body):
@@ -199,18 +196,16 @@ def drive(adapter, cfg, think: bool = True, checks: bool = True) -> DualTurn:
 
 def check_context(call, pending: str, unfinished: bool) -> None:
     """Assistant block: think, one closing tag, then the answer as it stood before this call
-    (unfinished character bytes, if any, decode as U+FFFD). A think call's block has an empty
-    think; before it, F's thinking closed and A's request (the "go on" form once the answer holds
-    text) as a user turn. Other calls end the think block with their note (F's own block)."""
+    (unfinished character bytes, if any, decode as U+FFFD). Every call (including mid-thought
+    Way A ``think`` calls) closes F's own think block in place with its note + spoken style."""
     tail = call.context[call.context.rindex("<|im_start|>assistant\n"):]
     assert tail.count("</think>") == 1, tail
     m = re.fullmatch(r"<\|im_start\|>assistant\n<think>\n(.*?)\n?</think>\n\n(.*)", tail, re.S)
     answer = m.group(2).rstrip("\ufffd") if m and unfinished else m and m.group(2)
     assert m and answer == pending, (tail[-200:], pending)
     if call.kind == "think":
-        before = call.context[:-len(tail)]
         ask = MID_NEXT if pending.strip() else MID_FIRST
-        assert m.group(1) == "" and before.endswith(ASK_OPEN + ask + "<|im_end|>\n"), before[-160:]
+        assert m.group(1).endswith(ask + SPOKEN_STYLE), m.group(1)[-160:]
         return
     note = {"answer": "", "opener": OPEN_NOTE, "final": FINAL_NOTE}[call.kind] if call.reason != "limit_final" \
         else LIMIT_NOTE
@@ -474,7 +469,8 @@ def check_after_cut() -> dict:
             turn.step_think()
     assert turn.done and turn.calls and all(c.kind == "final" for c in turn.calls), kinds(turn)
     context = turn.calls[0].context
-    assert (FINAL_NOTE + SPOKEN_STYLE + CLOSE) in context and ASK_OPEN not in context, context[-200:]
+    assert (FINAL_NOTE + SPOKEN_STYLE + CLOSE) in context and MID_FIRST not in context and MID_NEXT not in context, \
+        context[-200:]
     assert turn.committed, turn.describe()
     return {"after_cut": kinds(turn)[:2]}
 

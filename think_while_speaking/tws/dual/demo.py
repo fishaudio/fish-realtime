@@ -1,12 +1,12 @@
 """Offline WAV replay CLI for the training-free dual-stream Think-While-Speaking runtime.
 
 Replays one user audio file (plus an optional barge-in clip) through a live ``LiveSession``
-backed by an SGLang ``/generate`` server, ``realtime/atd_server`` (or built-in energy VAD),
-and Fish Audio streaming TTS (or silent paced playback), saving ``conversation.wav``,
-``events.jsonl``, and ``turns.json`` under ``--out``.
+backed by a public OpenAI-compatible ``/v1/chat/completions`` server (``vLLM-Omni`` / ``SGLang-Omni``),
+``realtime/atd_server`` (or built-in energy VAD), and ``s2-pro`` / Fish Audio streaming TTS (or silent
+paced playback), saving ``conversation.wav``, ``events.jsonl``, and ``turns.json`` under ``--out``.
 
-    python -m tws.dual.demo --engine http://127.0.0.1:30112 \\
-        --checkpoint fishaudio/realtime1-mini-thinker \\
+    python -m tws.dual.demo --thinker-url http://127.0.0.1:8000/v1 \\
+        --thinker-model fishaudio/realtime1-mini-thinker \\
         --wav question.wav --out ./demo_out
 """
 
@@ -28,7 +28,7 @@ from tws.dual.media import CHUNK_SECONDS, RATE, Clip, Clock, FileMic
 from tws.dual.timing import turn_latency
 from tws.dual.turn import DualTurn
 from tws.model.audio import load_audio
-from tws.model.remote import RemoteAdapter
+from tws.model.openai_chat import DEFAULT_THINKER_MODEL, DEFAULT_THINKER_URL, OpenAIChatAdapter
 from tws.runtime.events import UserChunk
 from tws.runtime.loop import Turn
 
@@ -116,10 +116,13 @@ def run_wav(adapter, config, speech, audio: np.ndarray, out: Path, atd: ATDTurnT
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--engine", default="", help="SGLang-compatible server URL exposing /generate")
+    parser.add_argument("--thinker-url", default=os.environ.get("THINKER_URL", DEFAULT_THINKER_URL),
+                        help="OpenAI-compatible /v1 base URL (vLLM-Omni / SGLang-Omni)")
+    parser.add_argument("--thinker-model", default=os.environ.get("TWS_MODEL", DEFAULT_THINKER_MODEL),
+                        help="Model name on the OpenAI-compatible server")
+    parser.add_argument("--thinker-key-env", default="THINKER_API_KEY", help="Env var holding optional thinker API key")
+    parser.add_argument("--tokenizer", default="", help="Optional HF repo/dir for exact token pacing ('none' = byte fallback)")
     parser.add_argument("--mock", action="store_true", help="run locally on CPU with MockAdapter and silent audio")
-    parser.add_argument("--checkpoint", default=os.environ.get("TWS_MODEL", "fishaudio/realtime1-mini-thinker"),
-                        help="Hugging Face repo ID or local checkpoint directory")
     parser.add_argument("--wav", default="", help="Path to user question audio file (optional with --mock)")
     parser.add_argument("--barge-wav", default="", help="Optional barge-in audio file replayed mid-answer")
     parser.add_argument("--out", required=True, help="Output directory for conversation.wav and logs")
@@ -151,12 +154,13 @@ def main() -> None:
             config = load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
             speech = silent_speech(0.02)
         else:
-            if not args.engine:
-                raise SystemExit("Pass --engine URL (or --mock for a local CPU demo without a model server).")
             atd = ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
             if atd is not None:
                 closables.append(atd)
-            adapter = RemoteAdapter.connect(args.engine, args.checkpoint, max_new_tokens=max(2048, args.max_think + 1))
+            adapter = OpenAIChatAdapter.connect(
+                args.thinker_url, args.thinker_model, api_key=os.environ.get(args.thinker_key_env, ""),
+                tokenizer=args.tokenizer, max_new_tokens=max(8192, args.max_think + 1),
+            )
             closables.append(adapter)
             config = load_dual(max_think_tokens=args.max_think, **ENGINE)
             speech = silent_speech() if args.tts == "silent" else build_tts(

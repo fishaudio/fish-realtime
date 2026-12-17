@@ -401,9 +401,9 @@ def make_app(service: VoiceService) -> web.Application:
 
 
 def real_service(args) -> tuple[VoiceService, list]:
-    """Build ``VoiceService`` from CLI args (``--mock`` for local CPU preview, or SGLang ``--engine``)."""
+    """Build ``VoiceService`` from CLI args (``--mock`` for CPU preview, or OpenAI ``--thinker-url``)."""
     from tws.dual import atd as atd_mod, config as cfg_mod, demo as demo_mod, fish_tts
-    from tws.model import mock as mock_mod, remote as remote_mod
+    from tws.model import mock as mock_mod, openai_chat as chat_mod
 
     closables: list = []
     try:
@@ -412,12 +412,13 @@ def real_service(args) -> tuple[VoiceService, list]:
             config = cfg_mod.load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
             speech, model_name, speech_name = demo_mod.silent_speech(0.05), "mock", "silent"
         else:
-            if not args.engine:
-                raise SystemExit("Pass --engine URL (or --mock for a local CPU demo without a model server).")
             atd = atd_mod.ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
             if atd is not None:
                 closables.append(atd)
-            adapter = remote_mod.RemoteAdapter.connect(args.engine, args.checkpoint, max_new_tokens=max(2048, args.max_think + 1))
+            adapter = chat_mod.OpenAIChatAdapter.connect(
+                args.thinker_url, args.thinker_model, api_key=os.environ.get(args.thinker_key_env, ""),
+                tokenizer=args.tokenizer, max_new_tokens=max(8192, args.max_think + 1),
+            )
             closables.append(adapter)
             config = cfg_mod.load_dual(max_think_tokens=args.max_think, **cfg_mod.ENGINE)
             speech = fish_tts.build_tts(args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text,
@@ -426,7 +427,7 @@ def real_service(args) -> tuple[VoiceService, list]:
             demo_mod.warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
             if atd is not None:
                 atd.wait_ready()
-            model_name, speech_name = Path(args.checkpoint.rstrip("/")).name, speech.name
+            model_name, speech_name = Path(args.thinker_model.rstrip("/")).name, speech.name
         info = {"model": model_name, "speech": speech_name,
                 "turn_taking": "Realtime1-Mini-ATD" if atd is not None else "Energy VAD",
                 "transcript": "Fish 实时转写" if args.stt else "关闭",
@@ -467,9 +468,12 @@ async def serve_forever(service: VoiceService, host: str, port: int) -> None:
 
 def main() -> None:
     from tws.dual.atd import DEFAULT_ATD_URL
+    from tws.model.openai_chat import DEFAULT_THINKER_MODEL, DEFAULT_THINKER_URL
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    for flag, kw in [("--engine", {"default": ""}), ("--mock", {"action": "store_true"}),
-                     ("--checkpoint", {"default": os.environ.get("TWS_MODEL", "fishaudio/realtime1-mini-thinker")}),
+    for flag, kw in [("--thinker-url", {"default": os.environ.get("THINKER_URL", DEFAULT_THINKER_URL)}),
+                     ("--thinker-model", {"default": os.environ.get("TWS_MODEL", DEFAULT_THINKER_MODEL)}),
+                     ("--thinker-key-env", {"default": "THINKER_API_KEY"}), ("--tokenizer", {"default": ""}),
+                     ("--mock", {"action": "store_true"}),
                      ("--turn-taking", {"choices": ["atd", "vad"], "default": "atd"}),
                      ("--atd-url", {"default": os.environ.get("ATD_URL", DEFAULT_ATD_URL)}),
                      ("--max-think", {"type": int, "default": 8192}), ("--tts-key-env", {"default": "FISH_API_KEY"}),

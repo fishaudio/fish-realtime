@@ -7,5 +7,4 @@ pyyaml
 soundfile
 soxr
 torch
-torchaudio
 transformers

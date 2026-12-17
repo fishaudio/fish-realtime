@@ -18,7 +18,7 @@ from tws.policy.config import PolicyConfig, load_policy
 DEFAULT_YAML = Path(__file__).with_name("default.yaml")
 THINK_MODES = ("always", "never", "auto")
 JOINT_MODES = ("serial", "interleave", "batch")
-# Engine-backed defaults (``model.remote``): tuned for high-throughput serving (~300+ tok/s).
+# Engine-backed defaults (``model.openai_chat``): tuned for vLLM-Omni / SGLang-Omni (~300+ tok/s).
 # The first substantive A call waits for a sentence boundary after 240 F tokens (capped at 320),
 # allowing short questions to finish thinking before speaking while long reasoning turns start
 # speaking early. Later calls while F thinks use 80 / 128 token pacing. With ATD drafts enabled,

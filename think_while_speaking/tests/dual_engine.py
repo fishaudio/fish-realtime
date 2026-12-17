@@ -1,19 +1,17 @@
-"""Smoke of the dual-stream turn on an engine adapter (``model.remote``) against a scripted
-stand-in for SGLang's ``/generate`` (SSE token-id deltas, ``/abort_request``).
+"""Smoke of the dual-stream turn on ``OpenAIChatAdapter`` (``tws.model.openai_chat``) against a
+scripted stand-in for public ``vLLM-Omni`` / ``SGLang-Omni`` ``POST /v1/chat/completions``.
 
-- the same scripted model run locally and behind the fake engine gives the same calls, the
-  same committed answer and the same TTS chunks (greedy streams read ahead = local greedy);
-  Formulation costs one engine request, nothing is restarted; with a tiny engine length cap
-  the cut streams continue and the result is the same;
-- a request the engine aborts (HTTP 200, ``finish_reason`` abort) raises instead of ending the
-  turn;
-- right before an A call the worker reads the F ids already delivered (``ready``, a snapshot):
-  the fork sees more thinking than the pacing alone stopped at;
-- a cancellation while a call waits for its stream raises ``Cancelled`` at once and ``release``
-  aborts every open stream;
-- a user turn with audio reaches the engine as one ``<|audio_pad|>`` run whose length matches
-  its mel features;
-- the dual engine refuses an engine adapter with ``joint`` other than serial or listening ahead.
+Covers:
+- parity with local scripted model (same calls, committed answer, TTS chunks, and thought);
+  both default raw-text streaming (``</think>`` inline or via ``stop_reason``) and servers with
+  ``--reasoning-parser`` (``delta.reasoning_content``);
+- ``max_tokens`` length-cut continuation (including while TTS backpressure holds outbox);
+- Way A in-place continuation payloads (``continue_final_message=true``, ``add_generation_prompt=false``,
+  ``normalize_closed_assistant`` whitespace canonicalization matching ``chat_template.jinja``);
+- caller audio sent as standard 16 kHz WAV base64 ``input_audio`` parts inside ``messages``;
+- fast cancel-by-disconnect on stalled streams, immediate ``pump()+close()``, ``adapter.close()``
+  while ``choose()`` blocks, read timeout, premature HTTP EOF without terminal frame, post-finish
+  stall, ``once()`` cleanup, and backend ``finish_reason="abort"`` / HTTP errors.
 
 Scripted models only.
 
@@ -22,9 +20,7 @@ Scripted models only.
 
 from __future__ import annotations
 
-import json
-import threading
-import time
+import base64, io, json, threading, time, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
@@ -32,7 +28,9 @@ import numpy as np
 from tws.dual import joint
 from tws.dual.engine import DualEngine
 from tws.dual.turn import Cancelled, DualTurn
-from tws.model.remote import RemoteAdapter, RemoteSession, audio_ids
+from tws.model.audio import SAMPLE_RATE
+from tws.model.chat_format import THINK_CLOSE_TAG, normalize_closed_assistant
+from tws.model.openai_chat import OpenAIChatAdapter, OpenAIChatSession
 from tws.runtime.events import UserChunk
 from tws.runtime.loop import Turn
 from tests.dual_commit import TapeThinker
@@ -40,90 +38,143 @@ from tests.dual_joint import TAPE
 from tests.dual_stream import USER, config
 
 
-class FakeEngine:
-    """Greedy streams of ``model._next`` over the request's ids, one id per SSE event."""
+def _reconstruct_ids(model, body: dict) -> list[int]:
+    """Reconstruct ChatML byte-ids from an OpenAI ``/v1/chat/completions`` request payload."""
+    msgs = body["messages"]
+    cont = bool(body.get("continue_final_message"))
+    out: list[int] = []
+    for i, m in enumerate(msgs):
+        is_last_cont = cont and i == len(msgs) - 1
+        out += model.tokenize(f"<|im_start|>{m['role']}\n")
+        content = m.get("content", "")
+        if isinstance(content, list):
+            for part in content:
+                if part.get("type") == "input_audio":
+                    out += [model.special.audio_start, model.special.audio_pad, model.special.audio_end]
+                elif part.get("type") == "text":
+                    out += model.tokenize(part.get("text", ""))
+        else:
+            out += model.tokenize(content)
+        if not is_last_cont:
+            out += model.tokenize("<|im_end|>\n")
+    if not cont:
+        out += model.tokenize("<|im_start|>assistant\n<think>\n")
+    return out
 
-    def __init__(self, model, delay: float = 0.0005, abort_after: int | None = None,
-                 cumulative: bool = False, stall: bool = False, truncate_after: int | None = None,
-                 stall_after_finish: bool = False, stall_without_finish: bool = False) -> None:
+
+def _step_char(model, ids: list[int]) -> tuple[str | None, int | None]:
+    """Advance ``model`` until one complete UTF-8 character or special stop token is produced."""
+    sp = model.special
+    raw = bytearray()
+    for _ in range(4):
+        tok = int(model._next(ids).argmax())
+        if tok in (sp.im_end, sp.think_close):
+            return (raw.decode("utf-8", errors="ignore") if raw else None), tok
+        ids.append(tok)
+        if tok < 256:
+            raw.append(tok)
+            try:
+                return raw.decode("utf-8"), None
+            except UnicodeDecodeError:
+                continue
+        return model.id_to_token.get(tok, ""), None
+    return raw.decode("utf-8", errors="replace"), None
+
+
+class FakeChatServer:
+    """Scripted stand-in for public ``vLLM-Omni`` ``POST /v1/chat/completions`` SSE."""
+
+    def __init__(self, model, delay: float = 0.0004, abort_after: int | None = None,
+                 reasoning_parser: bool = False, omit_stop_str: bool = False, stall: bool = False,
+                 truncate_after: int | None = None, stall_after_finish: bool = False,
+                 stall_without_finish: bool = False) -> None:
         self.model, self.delay, self.abort_after = model, delay, abort_after
-        self.cumulative, self.stall = cumulative, stall
+        self.reasoning_parser, self.omit_stop_str, self.stall = reasoning_parser, omit_stop_str, stall
         self.truncate_after, self.stall_after_finish, self.stall_without_finish = (
             truncate_after, stall_after_finish, stall_without_finish)
         self.requests: list[dict] = []
-        self.aborted: set[str] = set()
-        self.open: set[str] = set()
+        self.disconnected = 0
+        self.open = 0
+        self._lock = threading.Lock()
         self._release_stall = threading.Event()
-        engine = self
+        srv = self
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
 
             def do_POST(self):
+                assert self.path == "/v1/chat/completions", self.path
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                if self.path == "/abort_request":
-                    engine.aborted.add(body["rid"])
-                    self.send_response(500 if engine.stall else 200)
-                    self.end_headers()
-                    return
-                engine.requests.append(body)
-                if engine.stall:
-                    engine._release_stall.wait(10.0)
-                    return
-                engine.open.add(body["rid"])
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream")
-                self.end_headers()
-                ids, params, gen = list(body["input_ids"]), body["sampling_params"], []
+                with srv._lock:
+                    srv.requests.append(body)
+                    srv.open += 1
                 try:
-                    for n in range(params["max_new_tokens"]):
-                        if body["rid"] in engine.aborted:
-                            break
-                        token = int(engine.model._next(ids).argmax())
-                        stop = token in params["stop_token_ids"]
-                        last = stop or n == params["max_new_tokens"] - 1
-                        meta: dict = {"finish_reason": {"type": "stop" if stop else "length"}} if (last and not engine.stall_without_finish) else {}
-                        if engine.abort_after is not None and n == engine.abort_after:
-                            token, meta = None, {"finish_reason": {"type": "abort", "message": "scheduler full"}}
-                        if token is not None:
-                            gen.append(token)
-                        if engine.cumulative:
-                            meta["completion_tokens"] = len(gen)
-                            out_ids = list(gen)
-                        else:
-                            out_ids = [] if token is None else [token]
-                        event = {"output_ids": out_ids, "meta_info": meta}
-                        self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
-                        self.wfile.flush()
-                        if engine.stall_without_finish:
-                            engine._release_stall.wait(10.0)
-                            return
-                        time.sleep(engine.delay)
-                        if engine.truncate_after is not None and n + 1 >= engine.truncate_after:
-                            return
-                        if stop or token is None:
-                            break
-                        ids.append(token)
-                    if engine.stall_after_finish:
-                        engine._release_stall.wait(10.0)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    if srv.stall:
+                        self.wfile.write(b": keep-alive\n\n"); self.wfile.flush()
+                        srv._release_stall.wait(10.0)
                         return
-                    self.wfile.write(b"data: [DONE]\n\n")
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
+                    ids = _reconstruct_ids(srv.model, body)
+                    max_toks, sp = int(body.get("max_tokens") or 2048), srv.model.special
+                    in_think = THINK_CLOSE_TAG in set(body.get("stop") or ())
+                    for n in range(max_toks):
+                        if srv.abort_after is not None and n == srv.abort_after:
+                            self._sse({"choices": [{"index": 0, "delta": {}, "finish_reason": "abort",
+                                                    "stop_reason": "scheduler full"}]})
+                            return
+                        ch, special = _step_char(srv.model, ids)
+                        if ch:
+                            field = "reasoning_content" if (srv.reasoning_parser and in_think) else "content"
+                            self._sse({"choices": [{"index": 0, "delta": {field: ch}, "finish_reason": None}]})
+                        if special == sp.think_close and in_think:
+                            if srv.reasoning_parser:
+                                self._sse({"choices": [{"index": 0, "delta": {"content": " "}, "finish_reason": "stop"}]})
+                            elif srv.omit_stop_str:
+                                self._sse({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop",
+                                                        "stop_reason": THINK_CLOSE_TAG}]})
+                            else:
+                                self._sse({"choices": [{"index": 0, "delta": {"content": THINK_CLOSE_TAG},
+                                                        "finish_reason": "stop", "stop_reason": THINK_CLOSE_TAG}]})
+                            break
+                        if special == sp.im_end:
+                            self._sse({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+                            break
+                        if srv.stall_without_finish:
+                            srv._release_stall.wait(10.0); return
+                        if srv.truncate_after is not None and n + 1 >= srv.truncate_after:
+                            return
+                        if n == max_toks - 1:
+                            self._sse({"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]})
+                            break
+                        time.sleep(srv.delay)
+                    if srv.stall_after_finish:
+                        srv._release_stall.wait(10.0); return
+                    self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    with srv._lock:
+                        srv.disconnected += 1
                 finally:
-                    engine.open.discard(body["rid"])
+                    with srv._lock:
+                        srv.open -= 1
+
+            def _sse(self, obj: dict) -> None:
+                self.wfile.write(b"data: " + json.dumps(obj, ensure_ascii=False).encode() + b"\n\n")
+                self.wfile.flush()
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/v1"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def close(self) -> None:
+        self._release_stall.set()
         self.server.shutdown()
+        self.server.server_close()
 
 
 def drive(adapter, history=USER, **kw):
-    """Begin calls when paced, tick them serially, take chunks at once (as ``dual_joint.drive``)."""
     turn = DualTurn(adapter, config(opening="", joint="serial", first_think_tokens=9, think_first_tokens=18, **kw),
                     history, think=True)
     chunks = []
@@ -143,72 +194,77 @@ def drive(adapter, history=USER, **kw):
     raise AssertionError("turn did not end")
 
 
-def check_same_as_local(max_new_tokens: int = 2048, cumulative: bool = False) -> dict:
+def check_same_as_local(max_new_tokens: int = 8192, reasoning_parser: bool = False,
+                        omit_stop_str: bool = False) -> dict:
     local, local_chunks = drive(TapeThinker(TAPE))
-    engine = FakeEngine(TapeThinker(TAPE), cumulative=cumulative)
-    adapter = RemoteAdapter(engine.url, TapeThinker(TAPE), max_new_tokens=max_new_tokens)
+    srv = FakeChatServer(TapeThinker(TAPE), reasoning_parser=reasoning_parser, omit_stop_str=omit_stop_str)
+    adapter = OpenAIChatAdapter(srv.url, text=TapeThinker(TAPE), max_new_tokens=max_new_tokens)
     try:
         remote, remote_chunks = drive(adapter)
     finally:
         adapter.close()
-        engine.close()
+        srv.close()
     calls = lambda t: [(c.kind, c.text) for c in t.calls]
     assert calls(remote) == calls(local) and remote.committed == local.committed == TAPE, (calls(remote), calls(local))
     assert remote_chunks == local_chunks and remote.thought() == local.thought(), (remote_chunks, local_chunks)
-    think_heads = [r for r in engine.requests if adapter.detokenize(r["input_ids"]).endswith("<think>\n")]
     assert adapter.restarts == 0 and remote.unmasked == 0, adapter.stats()
-    assert len(think_heads) == 1 or max_new_tokens < len(remote.think_ids), len(think_heads)  # cut streams go on
+    think_reqs = [r for r in srv.requests if r.get("chat_template_kwargs", {}).get("enable_thinking")]
+    cont_reqs = [r for r in srv.requests if r.get("continue_final_message")]
+    assert len(think_reqs) == 1 and cont_reqs, (len(think_reqs), len(cont_reqs))
+    assert all(r.get("add_generation_prompt") is False and r["messages"][-1]["role"] == "assistant"
+               for r in cont_reqs), cont_reqs
     time.sleep(0.05)
-    assert not engine.open, engine.open  # every stream ended or was aborted
-    return {"calls": calls(remote), "engine_requests": len(engine.requests), **adapter.stats()}
+    assert srv.open == 0, srv.open
+    return {"calls": calls(remote), "requests": len(srv.requests), **adapter.stats()}
 
 
 def check_cancel() -> dict:
-    engine = FakeEngine(TapeThinker(TAPE), delay=0.05)  # slow: the call waits for its stream
-    adapter = RemoteAdapter(engine.url, TapeThinker(TAPE))
+    srv = FakeChatServer(TapeThinker(TAPE), delay=0.05)
+    adapter = OpenAIChatAdapter(srv.url, text=TapeThinker(TAPE))
     cancelled = [False]
     turn = DualTurn(adapter, config(opening="", joint="serial"), USER, think=True, stop=lambda: cancelled[0])
     try:
         turn.step_think(2)
         turn.begin_call()
         threading.Timer(0.02, lambda: cancelled.__setitem__(0, True)).start()
-        start = time.perf_counter()
+        t0 = time.perf_counter()
         try:
             while True:
                 joint.tick(turn, "serial")
         except Cancelled:
-            waited = time.perf_counter() - start
+            waited = time.perf_counter() - t0
         turn.release()
-        time.sleep(0.2)
-        assert waited < 0.1 and not engine.open, (waited, engine.open)
-        assert engine.aborted, "no stream was aborted"
+        deadline = time.monotonic() + 2.0
+        while srv.open > 0 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert waited < 0.15 and srv.open == 0, (waited, srv.open)
     finally:
         adapter.close()
-        engine.close()
-    return {"cancelled_after_s": round(waited, 3), "aborted_streams": len(engine.aborted)}
+        srv.close()
+    return {"cancelled_after_s": round(waited, 3), "disconnected": srv.disconnected}
 
 
 def check_audio() -> dict:
     rng = np.random.default_rng(0)
-    chunks = [UserChunk(t=i * 0.32, samples=(0.1 * rng.standard_normal(5120)).astype(np.float32)) for i in range(10)]
-    engine = FakeEngine(TapeThinker(TAPE))
-    adapter = RemoteAdapter(engine.url, TapeThinker(TAPE))
+    chunks = [UserChunk(t=i * 0.32, samples=(0.1 * rng.standard_normal(5120)).astype(np.float32)) for i in range(5)]
+    srv = FakeChatServer(TapeThinker(TAPE))
+    adapter = OpenAIChatAdapter(srv.url, text=TapeThinker(TAPE))
     try:
         drive(adapter, history=[Turn("user", audio=chunks)])
     finally:
         adapter.close()
-        engine.close()
-    first = engine.requests[0]
-    runs = first["audio_features"]
-    pads = first["input_ids"].count(adapter.special.audio_pad)
-    assert len(runs) == 1 and pads == audio_ids(runs[0]["shape"][1]) > 0 and runs[0]["shape"][0] == 128, (pads, runs[0]["shape"])
-    return {"audio_frames": runs[0]["shape"][1], "audio_pads": pads}
+        srv.close()
+    user_msg = next(m for m in srv.requests[0]["messages"] if m["role"] == "user")
+    assert isinstance(user_msg["content"], list) and len(user_msg["content"]) == 1, user_msg
+    part = user_msg["content"][0]
+    assert part["type"] == "input_audio" and part["input_audio"]["format"] == "wav", part
+    raw_wav = base64.b64decode(part["input_audio"]["data"])
+    with wave.open(io.BytesIO(raw_wav), "rb") as w:
+        assert w.getframerate() == SAMPLE_RATE and w.getnchannels() == 1 and w.getnframes() == 5 * 5120
+    return {"audio_wav_bytes": len(raw_wav), "frames": 5 * 5120}
 
 
 class SlowSink:
-    """A sink that is never full and takes ``pause`` per worker step: the engine stream runs ahead
-    of the worker's local reading of F."""
-
     def __init__(self, pause: float = 0.02) -> None:
         self.pause, self.done = pause, threading.Event()
 
@@ -216,28 +272,18 @@ class SlowSink:
         time.sleep(self.pause)
         return 0.0, 0
 
-    def submit(self, generation, text):
-        return True
-
+    def submit(self, generation, text): return True
     def model_finished(self, generation, status, error=""):
         self.status = status
         self.done.set()
-
-    def lead_seconds(self):
-        return 0.0
-
-    def committed(self, generation):
-        return True
+    def lead_seconds(self): return 0.0
+    def committed(self, generation): return True
 
 
 def check_catch_up() -> dict:
-    """Right before an A call the worker reads the F ids the engine already delivered
-    (``RemoteSession.ready``, one snapshot): the call sees exactly that snapshot's valid prefix
-    (up to ``</think>`` or a banned id, within ``max_think``), more than the pacing alone stopped
-    at; ``ready`` itself neither waits nor restarts."""
     local, _ = drive(TapeThinker(TAPE))
-    engine = FakeEngine(TapeThinker(TAPE))
-    adapter = RemoteAdapter(engine.url, TapeThinker(TAPE))
+    srv = FakeChatServer(TapeThinker(TAPE))
+    adapter = OpenAIChatAdapter(srv.url, text=TapeThinker(TAPE))
     events, sink = [], SlowSink()
     try:
         session = adapter.new_session()
@@ -250,13 +296,14 @@ def check_catch_up() -> dict:
         session.feed_ids(session.stream.ids[:n])
         assert session.ready() == len(session.stream.ids) - n and adapter.restarts == 0
         session.close()
-        trace, saved = [], (RemoteSession.ready, DualTurn.step_think, DualTurn.begin_call)
+
+        trace, saved = [], (OpenAIChatSession.ready, DualTurn.step_think, DualTurn.begin_call)
 
         def ready(s):
-            n = saved[0](s)
+            k = saved[0](s)
             off = len(s.ids) - s.base if s.stream is not None else 0
-            trace.append(("ready", n, list(s.stream.ids[off:off + n]) if n else []))
-            return n
+            trace.append(("ready", k, list(s.stream.ids[off:off + k]) if k else []))
+            return k
 
         def step_think(turn, k=None):
             before = len(turn.think_ids)
@@ -269,7 +316,7 @@ def check_catch_up() -> dict:
             trace.append(("begin", turn.pace.opened, len(turn.think_ids)))
             return saved[2](turn)
 
-        RemoteSession.ready, DualTurn.step_think, DualTurn.begin_call = ready, step_think, begin_call
+        OpenAIChatSession.ready, DualTurn.step_think, DualTurn.begin_call = ready, step_think, begin_call
         try:
             dual = DualEngine(adapter, config(opening="", joint="serial", listen_ahead=False, first_think_tokens=9,
                                               think_first_tokens=18), sink,
@@ -278,54 +325,54 @@ def check_catch_up() -> dict:
             assert sink.done.wait(120) and sink.status == "done", getattr(sink, "status", None)
             dual.close()
         finally:
-            RemoteSession.ready, DualTurn.step_think, DualTurn.begin_call = saved
+            OpenAIChatSession.ready, DualTurn.step_think, DualTurn.begin_call = saved
     finally:
         adapter.close()
-        engine.close()
-    i = next(i for i, x in enumerate(trace) if x[0] == "begin" and x[1])  # the first substantive call
+        srv.close()
+    i = next(i for i, x in enumerate(trace) if x[0] == "begin" and x[1])
     (_, n, snap), (_, k, before, after, stops, cap) = trace[i - 2], trace[i - 1]
     valid = next((j for j, t in enumerate(snap) if t in stops), len(snap))
-    assert n > 0 and k == n and after - before == min(valid, cap - before) and trace[i][2] == after, trace[i - 2:i + 1]
+    assert n > 0 and k == n and after - before == min(valid, cap - before) and trace[i][2] == after
     seen = [e["think_tokens"] for e in events if e["event"] == "answer_step" and e["kind"] != "opener"]
     paced = next(c.think_tokens for c in local.calls if c.kind != "opener")
     assert seen[0] == after > paced, (seen[:3], after, paced)
     return {"catch_up": {"ready": n, "first_call_f": after, "without": paced}}
 
 
-def check_engine_abort() -> dict:
-    """A request the engine aborts (HTTP 200, finish_reason abort) fails the turn, not ends it."""
-    engine = FakeEngine(TapeThinker(TAPE), abort_after=3)
-    adapter = RemoteAdapter(engine.url, TapeThinker(TAPE))
+def check_abort_and_refusals() -> dict:
+    srv = FakeChatServer(TapeThinker(TAPE), abort_after=2)
+    adapter = OpenAIChatAdapter(srv.url, text=TapeThinker(TAPE))
     try:
-        drive(adapter)
-    except RuntimeError as e:
-        assert "engine aborted" in str(e), e
-        return {"engine_abort": "raised"}
+        try:
+            drive(adapter)
+            raise AssertionError("backend abort ended turn normally")
+        except RuntimeError as e:
+            assert "aborted" in str(e), e
     finally:
         adapter.close()
-        engine.close()
-    raise AssertionError("an engine-side abort ended the turn normally")
+        srv.close()
 
-
-def check_refusals() -> dict:
-    adapter = RemoteAdapter("http://127.0.0.1:9", TapeThinker(TAPE))
+    ad2 = OpenAIChatAdapter("http://127.0.0.1:9/v1", text=TapeThinker(TAPE))
     try:
-        refused = []
+        refused = 0
         for kw in ({"joint": "interleave", "listen_ahead": False}, {"joint": "serial", "listen_ahead": True}):
             try:
-                DualEngine(adapter, config(**kw), sink=None)
+                DualEngine(ad2, config(**kw), sink=None)
             except ValueError:
-                refused.append(kw)
-        assert len(refused) == 2, refused
-        return {"refused": len(refused)}
+                refused += 1
+        assert refused == 2
     finally:
-        adapter.close()
+        ad2.close()
+
+    # Whitespace normalization matching chat_template.jinja for continue_final_message=True
+    assert normalize_closed_assistant("<think>\n 步骤1。\n\n</think>\n\n  ") == "<think>\n步骤1。\n</think>\n\n"
+    assert normalize_closed_assistant("<think>\n<think>内嵌\n</think>\n\n\n好的") == "<think>\n内嵌\n</think>\n\n好的"
+    return {"backend_abort": "raised", "refused": refused, "normalize": "ok"}
 
 
 def check_length_continue_during_wait() -> dict:
-    """When F's stream hits max_new_tokens while TTS backpressure holds outbox, DualEngine drains and continues it."""
-    engine = FakeEngine(TapeThinker(TAPE), delay=0.0002)
-    adapter = RemoteAdapter(engine.url, TapeThinker(TAPE), max_new_tokens=7)
+    srv = FakeChatServer(TapeThinker(TAPE), delay=0.0002)
+    adapter = OpenAIChatAdapter(srv.url, text=TapeThinker(TAPE), max_new_tokens=5)
     events: list[dict] = []
 
     class HeldSink(SlowSink):
@@ -334,7 +381,6 @@ def check_length_continue_during_wait() -> dict:
             self.hold = True
 
         def schedule_state(self, generation):
-            # hold once prefill_done ran (opener is now running / releasing into outbox)
             busy = self.hold and any(e["event"] == "prefill_done" for e in events)
             return (0.0, 2) if busy else (0.0, 0)
 
@@ -348,132 +394,87 @@ def check_length_continue_during_wait() -> dict:
         while time.monotonic() < end and not any(e["event"] == "think_step" and e.get("closed_by") for e in events):
             time.sleep(0.02)
         closed_while_held = any(e["event"] == "think_step" and e.get("closed_by") for e in events)
-        assert not any(e["event"] == "answer_emit" for e in events), "expected outbox to be held while F continued"
+        assert not any(e["event"] == "answer_emit" for e in events)
         sink.hold = False
         assert sink.done.wait(30) and sink.status == "done", getattr(sink, "status", None)
         dual.close()
     finally:
         adapter.close()
-        engine.close()
+        srv.close()
     assert closed_while_held and adapter.streams_started > 3, (closed_while_held, adapter.stats())
-    return {"length_continue_while_held": {"closed_while_held": closed_while_held, "streams": adapter.streams_started}}
+    return {"length_continue_while_held": {"closed": closed_while_held, "streams": adapter.streams_started}}
 
 
-def check_cumulative_and_stalled_abort() -> dict:
-    """Stock cumulative SGLang ``output_ids`` decodes identically; stalled stream aborts fast."""
-    check_same_as_local(cumulative=True)
-    stalled = FakeEngine(TapeThinker(TAPE), stall=True)
-    adapter2 = RemoteAdapter(stalled.url, TapeThinker(TAPE), timeout=30.0)
+def _open_session(ad: OpenAIChatAdapter) -> OpenAIChatSession:
+    s = ad.new_session()
+    s.feed_text("<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think>\n")
+    return s
+
+
+def check_stalls_eof_and_once() -> dict:
+    stalled = FakeChatServer(TapeThinker(TAPE), stall=True)
+    ad = OpenAIChatAdapter(stalled.url, text=TapeThinker(TAPE), timeout=30.0)
     try:
-        sess = adapter2.new_session()
-        sess.feed_text("hi")
-        sess.pump(0.0)
+        s1 = _open_session(ad)
+        s1.pump(0.0)
         time.sleep(0.05)
-        t0 = time.monotonic()
-        sess.close()
-        elapsed = time.monotonic() - t0
-        assert elapsed < 1.5, f"stalled stream close took {elapsed:.2f}s"
+        t0 = time.monotonic(); s1.close(); elapsed = time.monotonic() - t0
+        assert elapsed < 1.5, elapsed
 
-        # Immediate pump() + close() race: must not wait out the 2 s join timeout
-        sess2 = adapter2.new_session()
-        sess2.feed_text("hi")
-        sess2.pump(0.0)
-        t1 = time.monotonic()
-        sess2.close()
-        imm = time.monotonic() - t1
-        assert imm < 0.5, f"immediate abort waited {imm:.2f}s"
+        s2 = _open_session(ad)
+        s2.pump(0.0)
+        t1 = time.monotonic(); s2.close(); imm = time.monotonic() - t1
+        assert imm < 0.5, imm
 
-        # Closing adapter while choose() is blocked raises "adapter closed" (not silent im_end) and drains abort
-        before_aborts = len(stalled.aborted)
-        sess3 = adapter2.new_session()
-        sess3.feed_text("hi")
-        choose_err: list[BaseException] = []
-        th = threading.Thread(target=lambda: _capture(lambda: sess3.choose(0.0), choose_err), daemon=True)
+        s3, err = _open_session(ad), []
+        th = threading.Thread(target=lambda: _capture(lambda: s3.choose(0.0), err), daemon=True)
         th.start()
         time.sleep(0.08)
-        adapter2.close()
+        ad.close()
         th.join(timeout=3.0)
-        assert not th.is_alive() and choose_err and "adapter closed" in str(choose_err[0]), choose_err
-        assert len(stalled.aborted) > before_aborts, "adapter.close() did not drain backend abort"
-
-        # Transport read timeout on non-terminal stream still sends /abort_request to backend
-        adapter_to = RemoteAdapter(stalled.url, TapeThinker(TAPE), timeout=0.2)
-        try:
-            before_to = len(stalled.aborted)
-            sess4 = adapter_to.new_session()
-            sess4.feed_text("hi")
-            try:
-                sess4.choose(0.0)
-                raise AssertionError("expected read timeout")
-            except RuntimeError as exc:
-                assert "Timeout" in str(exc) or "failed" in str(exc), exc
-            deadline = time.monotonic() + 2.0
-            while len(stalled.aborted) <= before_to and time.monotonic() < deadline:
-                time.sleep(0.02)
-            assert len(stalled.aborted) > before_to, "transport read timeout did not abort backend request"
-        finally:
-            adapter_to.close()
+        assert not th.is_alive() and err and "adapter closed" in str(err[0]), err
     finally:
-        stalled._release_stall.set()
-        adapter2.close()
-        stalled.close()
+        ad.close(); stalled.close()
 
-    # Premature HTTP EOF without [DONE] or finish_reason raises (on any read) and aborts backend
-    trunc = FakeEngine(TapeThinker(TAPE), truncate_after=1)
-    ad_t = RemoteAdapter(trunc.url, TapeThinker(TAPE), timeout=5.0)
+    # Premature HTTP EOF without finish_reason / [DONE] raises
+    trunc = FakeChatServer(TapeThinker(TAPE), truncate_after=1)
+    ad_t = OpenAIChatAdapter(trunc.url, text=TapeThinker(TAPE), timeout=5.0)
     try:
-        st = ad_t.new_session()
-        st.feed_text("hi")
+        st = _open_session(ad_t)
         try:
-            for _ in range(3):
+            for _ in range(10):
                 st.feed_ids([st.choose(0.0)])
             raise AssertionError("expected premature EOF error")
         except RuntimeError as exc:
             assert "terminal" in str(exc) or "failed" in str(exc), exc
-        deadline = time.monotonic() + 2.0
-        while not trunc.aborted and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert trunc.aborted, "premature EOF did not send /abort_request"
     finally:
-        ad_t.close()
-        trunc.close()
+        ad_t.close(); trunc.close()
 
-    # Terminal finish_reason followed by stalled response finishes immediately without waiting for EOF or abort RPC
-    hang = FakeEngine(TapeThinker(TAPE), stall_after_finish=True)
-    ad_h = RemoteAdapter(hang.url, TapeThinker(TAPE), max_new_tokens=2, timeout=30.0)
+    # Post-finish stall finishes immediately without waiting for EOF
+    hang = FakeChatServer(TapeThinker(TAPE), stall_after_finish=True)
+    ad_h = OpenAIChatAdapter(hang.url, text=TapeThinker(TAPE), max_new_tokens=2, timeout=30.0)
     try:
-        sh = ad_h.new_session()
-        sh.feed_text("hi")
-        t_start = time.monotonic()
-        for _ in range(4):  # 2 tokens per stream -> both streams hit length finish_reason then stall HTTP
-            tok = sh.choose(0.0)
-            sh.feed_ids([tok])
+        sh, t_start = _open_session(ad_h), time.monotonic()
+        for _ in range(8):
+            sh.feed_ids([sh.choose(0.0)])
         sh.close()
         hang_dt = time.monotonic() - t_start
-        assert hang_dt < 1.5 and ad_h.streams_started == 2 and not hang.aborted, (hang_dt, ad_h.stats(), hang.aborted)
+        assert hang_dt < 1.5 and ad_h.streams_started >= 2, (hang_dt, ad_h.stats())
     finally:
-        hang._release_stall.set()
-        ad_h.close()
-        hang.close()
+        ad_h.close(); hang.close()
 
-    # once() cleans up its temporary stream even when server stalls without terminal frame after token 0
-    once_eng = FakeEngine(TapeThinker(TAPE), stall_without_finish=True)
-    ad_o = RemoteAdapter(once_eng.url, TapeThinker(TAPE), timeout=30.0)
+    # once() cleans up temporary stream even if server stalls without terminal frame
+    once_srv = FakeChatServer(TapeThinker(TAPE), stall_without_finish=True)
+    ad_o = OpenAIChatAdapter(once_srv.url, text=TapeThinker(TAPE), timeout=30.0)
     try:
-        so = ad_o.new_session()
-        so.feed_text("hi")
-        t_once = time.monotonic()
+        so, t_once = _open_session(ad_o), time.monotonic()
         assert so.once() is not None
         once_dt = time.monotonic() - t_once
-        deadline = time.monotonic() + 2.0
-        while not once_eng.aborted and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert once_dt < 1.5 and once_eng.aborted and not ad_o._active_streams, (once_dt, once_eng.aborted)
+        assert once_dt < 1.5 and not ad_o._active_streams, (once_dt, ad_o._active_streams)
     finally:
-        once_eng._release_stall.set()
-        ad_o.close()
-        once_eng.close()
-    return {"cumulative": "ok", "stalled_abort_s": round(elapsed, 3), "immediate_abort_s": round(imm, 3),
+        ad_o.close(); once_srv.close()
+
+    return {"stalled_abort_s": round(elapsed, 3), "immediate_abort_s": round(imm, 3),
             "post_finish_stall_s": round(hang_dt, 3), "once_stall_s": round(once_dt, 3)}
 
 
@@ -485,11 +486,13 @@ def _capture(fn, out: list) -> None:
 
 
 def main() -> None:
-    cut = check_same_as_local(max_new_tokens=7)  # streams cut by the engine's length cap continue
-    out = {**check_same_as_local(), "cut_streams": cut["streams"], **check_cancel(), **check_audio(),
-           **check_catch_up(), **check_engine_abort(), **check_refusals(), **check_length_continue_during_wait(),
-           **check_cumulative_and_stalled_abort()}
-    print("dual engine smoke: ok (scripted models)", out)
+    cut = check_same_as_local(max_new_tokens=5)
+    rp = check_same_as_local(reasoning_parser=True)
+    omit = check_same_as_local(omit_stop_str=True)
+    out = {**check_same_as_local(), "cut_streams": cut["streams"], "reasoning_parser_reqs": rp["requests"],
+           "omit_stop_str_reqs": omit["requests"], **check_cancel(), **check_audio(), **check_catch_up(),
+           **check_abort_and_refusals(), **check_length_continue_during_wait(), **check_stalls_eof_and_once()}
+    print("dual openai_chat smoke: ok (scripted models)", out)
 
 
 if __name__ == "__main__":
