@@ -32,6 +32,8 @@ from tws.dual.demo import silent_speech
 from tws.dual.realtime_server import (
     ADAPTER, ARGS, CONFIG, HTTP, SESSIONS, TTS_OBJ, _health, _realtime, create_app, parser,
 )
+from tws.dual.realtime_session import RealtimeSession
+from tws.dual.realtime_wire import CallerAudio, Clip, Reply, Spoken, WireFormat, heard, join_parts
 from tws.model.openai_chat import OpenAIChatAdapter
 from tests.dual_commit import TapeThinker
 from tests.dual_engine import FakeChatServer
@@ -286,11 +288,67 @@ async def scenario_app_startup_shutdown() -> dict:
         await runner.cleanup()
 
 
+async def scenario_wire_and_accounting() -> dict:
+    """Regression checks for verbatim fragment joining, geometric CallerAudio growth,
+    incremental reservation deduction, and measured post-EOF segment duration."""
+    assert join_parts(["wor", "d.", " Next"]) == "word. Next"
+    assert heard([Spoken("wor", 0.0, 0.2), Spoken("d.", 0.2, 0.2)], 0.5) == "word."
+
+    caller = CallerAudio(WireFormat({"type": "audio/pcm", "rate": 16000}))
+    init_cap = len(caller.buf16)
+    chunk = np.zeros(16000 * 31, dtype="<i2").tobytes()
+    caller.push(chunk)
+    caller.push(chunk)  # crosses 60 s capacity -> must grow geometrically (>= 2x)
+    assert len(caller.buf16) >= init_cap * 2, (init_cap, len(caller.buf16))
+
+    # Streaming TTS clip shorter than CHAR_S estimate: reservation drops per chunk & final seconds == measured
+    gate = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def two_piece_tts(_text: str):
+        yield np.zeros(int(0.1 * 16000), dtype=np.float32)  # 0.1 s
+        asyncio.run_coroutine_threadsafe(gate.wait(), loop).result(timeout=5.0)
+        yield np.zeros(int(0.1 * 16000), dtype=np.float32)  # 0.1 s (total 0.2 s << 20 * 0.088 = 1.76 s)
+
+    class _DummyWS:
+        closed = True
+    class _DummyATD:
+        async def playing(self, _v): pass
+        async def close(self): pass
+
+    from tws.model.mock import MockAdapter
+    sess = RealtimeSession(_DummyWS(), _DummyATD(), MockAdapter(),
+                           load_dual(first_segment="speak_first", opening="", joint="serial"), two_piece_tts)
+    try:
+        r = Reply(1, None)
+        r.committed.set()
+        sess.reply = r
+        sess.live_replies[1] = r
+        r.reserved[1] = 1.76
+        clip = Clip("a long twenty char!!", two_piece_tts, sess.wire_out.rate)
+        play_task = asyncio.create_task(sess._play_clip(r, 1, clip))
+        for _ in range(50):
+            if r.reserved.get(1, 1.76) < 1.70:
+                break
+            await asyncio.sleep(0.01)
+        mid_reserved = r.reserved.get(1, -1.0)
+        assert 1.55 < mid_reserved < 1.70, mid_reserved  # deducted ~0.1 s after first chunk
+        gate.set()
+        await play_task
+        assert 1 not in r.reserved and abs(r.words[0].seconds - 0.2) < 0.03, (r.reserved, r.words[0].seconds)
+        assert heard(r.words, 0.25) == "a long twenty char!!"
+    finally:
+        await asyncio.to_thread(sess.engine.close)
+        sess.playout.close()
+    return {"mid_reserved": round(mid_reserved, 3), "measured_s": round(r.words[0].seconds, 3)}
+
+
 async def main_async() -> dict:
+    rw = await scenario_wire_and_accounting()
     r0 = await scenario_app_startup_shutdown()
     r1 = await scenario_draft_overlap_and_capacity()
     r2 = await scenario_barge_in()
-    return {"app_lifecycle": r0, "draft_and_overlap": r1, "barge_in": r2}
+    return {"wire_and_accounting": rw, "app_lifecycle": r0, "draft_and_overlap": r1, "barge_in": r2}
 
 
 def main() -> None:

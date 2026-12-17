@@ -11,7 +11,7 @@ from tws.dual.config import DualConfig
 from tws.dual.demo import chunked
 from tws.dual.engine import DualEngine
 from tws.dual.realtime_wire import (
-    CJK, RATE, AsyncATD, CallerAudio, Clip, Playout, Reply, Response, Spoken, WireFormat,
+    RATE, AsyncATD, CallerAudio, Clip, Playout, Reply, Response, Spoken, WireFormat,
     heard, join_parts, new_id,
 )
 from tws.runtime.loop import Turn
@@ -339,16 +339,26 @@ class RealtimeSession:
         response.filling += 1
         spoken = Spoken(clip.text, self.playout.schedule(message, pcm), len(clip.text) * CHAR_S)
         r.words.append(spoken)
+        self._deduct_reserved(r, sid, len(pcm))
         try:
             while (pcm := await clip.piece()) is not None:
                 self.playout.schedule(message, pcm)
+                self._deduct_reserved(r, sid, len(pcm))
                 spoken.seconds = max(spoken.seconds, self.playout.end_s - spoken.start)
-            spoken.seconds = max(spoken.seconds, self.playout.end_s - spoken.start)
+            spoken.seconds = max(0.0, self.playout.end_s - spoken.start)
         finally:
             with self.lock:
                 r.reserved.pop(sid, None)
             response.filling -= 1
             self._end_response(response)
+
+    def _deduct_reserved(self, r: Reply, sid: int, samples: int) -> None:
+        if samples <= 0:
+            return
+        dur = samples / self.wire_out.rate
+        with self.lock:
+            if sid in r.reserved:
+                r.reserved[sid] = max(0.0, r.reserved[sid] - dur)
 
     # ── Ordered Realtime response events (synchronized through Playout + sending lock) ──
     def _response(self, r: Reply) -> Response:
@@ -384,10 +394,9 @@ class RealtimeSession:
                 async with self.sending:
                     if resp.cancelled or self.on_air is not resp:
                         return
-                    delta = (" " if msg["words"] and not CJK.match(text[0]) else "") + text
-                    msg["words"].append(delta)
+                    msg["words"].append(text)
                     await self.send("response.output_audio_transcript.delta", response_id=resp.id, item_id=msg["id"],
-                                    output_index=0, content_index=0, delta=delta)
+                                    output_index=0, content_index=0, delta=text)
             self.playout.event(words)
         return msg
 

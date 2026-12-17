@@ -33,12 +33,8 @@ def new_id(prefix: str) -> str:
 
 
 def join_parts(parts) -> str:
-    out = ""
-    for part in parts:
-        if not part:
-            continue
-        out += ("" if not out or CJK.match(part[0]) or CJK.match(out[-1]) or out[-1] in "。！？， " else " ") + part
-    return out
+    """Concatenate contiguous ``AnswerText`` fragments verbatim (they already carry model whitespace)."""
+    return "".join(part for part in parts if part)
 
 
 def _ulaw_table() -> np.ndarray:
@@ -125,8 +121,7 @@ class CallerAudio:
         self.n += len(pcm)
         out = pcm if self._resampler is None else to_int16(self._resampler.resample_chunk(to_float(pcm)))
         if self.n16 + len(out) > len(self.buf16):
-            grow = max(len(self.buf16), self.n16 + len(out))
-            self.buf16 = np.concatenate([self.buf16, np.zeros(grow - len(self.buf16), dtype=np.int16)])
+            self.buf16 = np.concatenate([self.buf16, np.zeros(max(len(self.buf16), len(out)), dtype=np.int16)])
         self.buf16[self.n16 : self.n16 + len(out)] = out
         self.n16 += len(out)
         return out
@@ -145,17 +140,23 @@ class Spoken:
 
 
 def heard(spoken: list[Spoken], until: float) -> str:
-    """Words heard by ``until``: whole segments plus the heard share of a cut-off segment."""
-    out = []
+    """Text heard by ``until``: verbatim complete fragments plus the heard prefix of a cut-off fragment."""
+    out: list[str] = []
     for s in spoken:
         share = min(1.0, (until - s.start) / max(s.seconds, 1e-6))
         if share <= 0:
             break
-        units = list(s.text) if CJK.search(s.text) else s.text.split()
-        kept = units[: len(units) if share >= 1 else int(len(units) * share)]
-        if kept:
-            out.append(("" if CJK.search(s.text) else " ").join(kept))
-    return join_parts(out)
+        if share >= 1.0:
+            out.append(s.text)
+        elif CJK.search(s.text):
+            out.append(s.text[: int(len(s.text) * share)])
+        else:
+            lead = s.text[: len(s.text) - len(s.text.lstrip())]
+            words = s.text.split()
+            kept = words[: int(len(words) * share)]
+            if kept:
+                out.append(lead + " ".join(kept))
+    return "".join(out)
 
 
 class Playout:

@@ -417,7 +417,7 @@ def real_service(args) -> tuple[VoiceService, list]:
                 closables.append(atd)
             adapter = chat_mod.OpenAIChatAdapter.connect(
                 args.thinker_url, args.thinker_model, api_key=os.environ.get(args.thinker_key_env, ""),
-                tokenizer=args.tokenizer, max_new_tokens=max(2048, args.max_think + 1),
+                tokenizer=args.tokenizer, max_new_tokens=max(8192, args.max_think + 1),
             )
             closables.append(adapter)
             config = cfg_mod.load_dual(max_think_tokens=args.max_think, **cfg_mod.ENGINE)
