@@ -296,6 +296,60 @@ def check_final_rescue_and_opener_tool_suppress() -> dict:
     return {"final_rescue_and_opener_tool_suppress": "ok"}
 
 
+def check_cli_and_web_mode_toggle() -> dict:
+    import asyncio
+    from tws.dual import demo as demo_mod, realtime_server as rt_mod, web as web_mod
+    from tws.dual.live import LiveSession
+    from tws.dual.media import Clock, MockSpeech
+    from tws.dual.vad import EnergyVAD
+
+    # 1) CLI flags on realtime_server, web, and demo
+    rt_args = rt_mod.parser().parse_args(["--first-segment", "speak_first", "--opener-max-tokens", "18",
+                                          "--opener-grace-tokens", "10", "--server-parses"])
+    assert (rt_args.first_segment, rt_args.opener_max_tokens, rt_args.opener_grace_tokens, rt_args.server_parses) == (
+        "speak_first", 18, 10, True)
+    web_args = web_mod.parser().parse_args(["--mock", "--first-segment", "speak_first", "--opener-max-tokens", "18",
+                                            "--opener-grace-tokens", "10", "--server-parses"])
+    svc, closables = web_mod.real_service(web_args)
+    try:
+        assert svc.info["first_segment"] == "speak_first", svc.info
+    finally:
+        for obj in reversed(closables):
+            getattr(obj, "close", lambda: None)()
+
+    # 2) Live WS toggle via set_first_segment
+    clock = Clock(scale=10.0)
+    live = LiveSession(ScriptedThinker(), load_dual(None, first_segment="think_first", joint="serial"),
+                       MockSpeech(clock, seed=1), clock)
+    try:
+        assert live.config.policy.first_segment == "think_first"
+        web_mod.set_first_segment(live, "speak_first")
+        assert live.config.policy.first_segment == "speak_first"
+        assert live.engine.config.policy.first_segment == "speak_first"
+        assert any(e.get("event") == "first_segment" and e.get("value") == "speak_first" for e in live.events)
+        web_mod.set_first_segment(live, "think_first")
+        assert live.config.policy.first_segment == "think_first"
+    finally:
+        live.engine.close()
+
+    # 3) realtime_server create_app startup wires --first-segment speak_first into CONFIG
+    async def _check_rt_start():
+        from aiohttp import web
+        app = rt_mod.create_app(rt_mod.parser().parse_args(["--mock", "--first-segment", "speak_first",
+                                                            "--opener-max-tokens", "16", "--opener-grace-tokens", "8"]))
+        runner = web.AppRunner(app)
+        await runner.setup()
+        try:
+            cfg = app[rt_mod.CONFIG]
+            assert cfg.policy.first_segment == "speak_first" and cfg.opener_max_tokens == 16 and cfg.opener_grace_tokens == 8
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(_check_rt_start())
+    assert hasattr(demo_mod, "main")
+    return {"cli_and_web_mode_toggle": "ok"}
+
+
 def main() -> None:
     out = {
         **check_closed_think_payload_and_opener_format(),
@@ -303,6 +357,7 @@ def main() -> None:
         **check_stage_a_plus_boundaries(),
         **check_opener_grace_and_a2_guard(),
         **check_final_rescue_and_opener_tool_suppress(),
+        **check_cli_and_web_mode_toggle(),
     }
     print("dual speak_first smoke: ok", out)
 

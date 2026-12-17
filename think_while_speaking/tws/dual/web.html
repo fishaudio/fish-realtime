@@ -48,7 +48,7 @@
   .segbtns { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .segbtns button { border: 0; border-radius: 0; padding: 5px 12px; font-weight: 500; background: transparent; }
   .segbtns button[aria-pressed="true"] { background: var(--violet); color: #120f22; font-weight: 600; }
-  #pace-note { color: var(--muted); font-size: 12px; width: 100%; }
+  #pace-note, #mode-note { color: var(--muted); font-size: 12px; width: 100%; }
   #opener { width: 100%; height: 132px; display: block; }
   #phase { font-size: 18px; font-weight: 600; }
   .hint { color: var(--muted); font-size: 13px; text-align: center; max-width: 340px; }
@@ -153,6 +153,7 @@
       <button class="primary" id="start">开始对话</button>
       <button id="stop" disabled>结束</button>
     </div>
+    <div class="pace"><span>开口模式</span><span class="segbtns" id="modes"></span><span id="mode-note"></span></div>
     <div class="pace"><span>开口门槛</span><span class="segbtns" id="paces"></span><span id="pace-note"></span></div>
     <div class="hearing"><b>识别中：</b><span id="hearing">–</span></div>
     <div class="facts">
@@ -216,6 +217,7 @@ const KIND = { opener: "开场白", think: "F 未想完", final: "F 想完后", 
 // first-speech thresholds: A's first substantive call once F has the first number of tokens up to a sentence end,
 // or at the second number without one (the service's PACES)
 const PACES = [["240/320", "默认"], ["120/160", ""], ["80/120", ""]];
+const MODES = [["think_first", "先想边说 (默认)"], ["speak_first", "动态先开口"]];
 const ATD = { Opened: "开口", EagerEnd: "停顿", Resumed: "接着说", TurnEnd: "说完", BargeIn: "插话",
               Backchannel: "附和", HeldBackchannel: "附和" };
 const END = { disconnected: "连接断开", idle: "空闲超时", max_seconds: "达到最长时长", no_audio: "没有收到话筒音频",
@@ -274,6 +276,7 @@ let off = null;     // local seconds minus session seconds (the smallest seen: c
 let audioOff = null; // local seconds (performance.now()/1000) minus AudioContext.currentTime
 let sttOk = true;   // the live transcript works (else a user bubble says how long you spoke)
 let pace = "240/320", paceNow = "240/320";  // chosen on the page / confirmed by the service (from the next turn)
+let firstSegment = "think_first", modeNow = "think_first", modeTouched = false;
 let latest = null;  // generation shown in the metric strip and the opener timeline
 const lanes = { mic: [], out: [], think: [], say: [], marks: [] };  // local-time samples for the timeline
 
@@ -535,6 +538,7 @@ const handlers = {
   turn_cancelled(e) { finish(e.generation, "cut", "被打断：没播完的部分不进入对话历史", e.interrupted || [], e.t); },
   turn_failed(e) { finish(e.generation, "cut", "失败", e.interrupted || [], e.t); },
   pace(e) { paceNow = e.preset; sys(`开口门槛：${e.preset}（从下一轮起）`); },
+  first_segment(e) { modeNow = e.value; sys(`开口模式：${e.value === "speak_first" ? "动态先开口" : "先想边说"}（从下一轮起）`); },
   think_step(e) {
     const t = turns[e.generation];
     if (!t) return;
@@ -736,6 +740,11 @@ function onMessage(sess, m) {
       $("chips").append(el("span", "chip", text));
     sttOk = Boolean(m.info?.transcript) && m.info.transcript !== "关闭";
     send(sess, { type: "pace", preset: pace });
+    if (!modeTouched && (m.info?.first_segment === "think_first" || m.info?.first_segment === "speak_first")) {
+      chooseMode(m.info.first_segment, false);
+    } else if (modeTouched) {
+      send(sess, { type: "first_segment", value: firstSegment });
+    }
     sys("可以说话了");
   } else if (m.type === "events") {
     for (const e of m.events) { sync(e.t); (handlers[e.event] || (() => {}))(e); }
@@ -897,6 +906,22 @@ function stop(sess) {  // releases only this session's resources
     $("stop").disabled = true;
   }
 }
+
+function chooseMode(val, sendNow = true) {
+  firstSegment = val;
+  for (const b of $("modes").children) b.setAttribute("aria-pressed", String(b.dataset.mode === val));
+  $("mode-note").textContent = val === "speak_first"
+    ? "动态先开口（MPS v2+A2）：停顿后立即动态生成一句简短开场白并同步后台思考，无写死话术。改动从下一轮起生效。"
+    : "先想边说（Think-First，推荐）：F 想到门槛后再开口，准确率高、抢答低。改动从下一轮起生效。";
+  if (sendNow && cur?.ready) send(cur, { type: "first_segment", value: val });
+}
+for (const [val, label] of MODES) {
+  const b = el("button", "", label);
+  b.dataset.mode = val;
+  b.onclick = () => { modeTouched = true; chooseMode(val, true); };
+  $("modes").append(b);
+}
+chooseMode(firstSegment, false);
 
 function choosePace(name) {
   pace = name;

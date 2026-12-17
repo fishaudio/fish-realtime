@@ -20,12 +20,11 @@ from tws.dual.browser import BrowserMic, BrowserPlayer, pcm16
 from tws.dual.live import LiveSession
 from tws.dual.media import RATE, Clock, PCMPlayer, Timeline
 from tws.dual.stt import FishStt
+from tws.policy.config import FIRST_SEGMENT_MODES
 
 PAGE = Path(__file__).with_name("web.html")
 OUT_ROOT = "recordings"
 HEADER = struct.Struct("<IIII")  # generation, segment, sample offset in the generation, sample count
-# The first substantive A call of a turn: once F has at least the first number of tokens up to a sentence end,
-# or at the second number without one (``pace.Pace``; ``config.ENGINE`` is 240/320).
 PACES = {"240/320": (240, 320), "120/160": (120, 160), "80/120": (80, 120)}
 
 
@@ -36,6 +35,13 @@ def set_pace(live: LiveSession, preset: str) -> None:
                                   policy=dataclasses.replace(live.config.policy, think_first_tokens=cap)).validate()
         live.config = live.engine.config = cfg
         live.log("pace", preset=preset, first_think_tokens=need, think_first_tokens=cap)
+
+
+def set_first_segment(live: LiveSession, value: str) -> None:
+    with live.lock:
+        cfg = dataclasses.replace(live.config, policy=dataclasses.replace(live.config.policy, first_segment=value)).validate()
+        live.config = live.engine.config = cfg
+        live.log("first_segment", value=value)
 
 NewSession = Callable[[Clock, Callable[[Timeline], PCMPlayer]], LiveSession]
 
@@ -260,6 +266,8 @@ class VoiceService:
                     c.user_end = True
                 elif kind == "pace" and isinstance(data.get("preset"), str) and data["preset"] in PACES:
                     set_pace(live, data["preset"])
+                elif kind == "first_segment" and isinstance(data.get("value"), str) and data["value"] in FIRST_SEGMENT_MODES:
+                    set_first_segment(live, data["value"])
                 elif kind == "ping":
                     c.out.put_nowait({"type": "pong", "id": data.get("id"), "t": data.get("t")})
                 c.client.append({**{("client_t" if k == "t" else k): v for k, v in data.items()}, "t": round(now(), 3)})
@@ -400,99 +408,7 @@ def make_app(service: VoiceService) -> web.Application:
     return app
 
 
-def real_service(args) -> tuple[VoiceService, list]:
-    """Build ``VoiceService`` from CLI args (``--mock`` for CPU preview, or OpenAI ``--thinker-url``)."""
-    from tws.dual import atd as atd_mod, config as cfg_mod, demo as demo_mod, fish_tts
-    from tws.model import mock as mock_mod, openai_chat as chat_mod
-
-    closables: list = []
-    try:
-        if args.mock:
-            atd, adapter = None, mock_mod.MockAdapter()
-            config = cfg_mod.load_dual(first_segment="speak_first", think_mode="always", joint="serial")
-            speech, model_name, speech_name = demo_mod.silent_speech(0.05), "mock", "silent"
-        else:
-            atd = atd_mod.ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
-            if atd is not None:
-                closables.append(atd)
-            adapter = chat_mod.OpenAIChatAdapter.connect(
-                args.thinker_url, args.thinker_model, api_key=os.environ.get(args.thinker_key_env, ""),
-                tokenizer=args.tokenizer, max_new_tokens=max(8192, args.max_think + 1),
-                server_parses=getattr(args, "server_parses", False))
-            closables.append(adapter)
-            config = cfg_mod.load_dual(max_think_tokens=args.max_think,
-                                       system_prompt=getattr(args, "instructions", ""), **cfg_mod.ENGINE)
-            speech = fish_tts.build_tts(args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text,
-                                        args.tts_key_env, args.fish_key_file)
-            closables.append(speech)
-            demo_mod.warm_up(adapter, config, np.zeros(RATE, dtype=np.float32))
-            if atd is not None:
-                atd.wait_ready()
-            model_name, speech_name = Path(args.thinker_model.rstrip("/")).name, speech.name
-        info = {"model": model_name, "speech": speech_name,
-                "turn_taking": "Realtime1-Mini-ATD" if atd is not None else "Energy VAD",
-                "transcript": "Fish 实时转写" if args.stt else "关闭",
-                "first_segment": config.policy.first_segment, "think_mode": config.think_mode}
-        stt = (lambda on_text: FishStt(args.fish_key_file, on_text, key_env=args.tts_key_env)) if args.stt else None
-    except BaseException:
-        for obj in reversed(closables):
-            getattr(obj, "close", lambda: None)()
-        raise
-
-    def new_session(clock: Clock, player_factory) -> LiveSession:
-        live = LiveSession(adapter, config, speech, clock, turntaking=atd,
-                           record=args.record, player_factory=player_factory)
-        if atd is not None:
-            atd.answering = live.replying
-        return live
-
-    return VoiceService(new_session, atd, args.out_root, info, stt_factory=stt), closables
-
-
-async def serve_forever(service: VoiceService, host: str, port: int) -> None:
-    """Serve until SIGTERM / SIGINT: the current conversation is ended and saved before exit."""
-    runner = web.AppRunner(make_app(service))
-    await runner.setup()
-    await web.TCPSite(runner, host, port).start()
-    print(f"voice service on http://{host}:{port}", flush=True)
-    loop, stop = asyncio.get_running_loop(), asyncio.Event()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, stop.set)
-    try:
-        await stop.wait()
-        print("shutting down: the current conversation ends and is saved first", flush=True)
-        await service.shutdown()
-    finally:
-        await runner.cleanup()
-        print("voice service stopped", flush=True)
-
-
-def main() -> None:
-    from tws.dual.atd import DEFAULT_ATD_URL
-    from tws.dual.realtime_session import INSTRUCTIONS
-    from tws.model.openai_chat import DEFAULT_THINKER_MODEL, DEFAULT_THINKER_URL
-    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    for flag, kw in [("--thinker-url", {"default": os.environ.get("THINKER_URL", DEFAULT_THINKER_URL)}),
-                     ("--thinker-model", {"default": os.environ.get("TWS_MODEL", DEFAULT_THINKER_MODEL)}),
-                     ("--thinker-key-env", {"default": "THINKER_API_KEY"}), ("--tokenizer", {"default": ""}),
-                     ("--instructions", {"default": INSTRUCTIONS}), ("--mock", {"action": "store_true"}),
-                     ("--server-parses", {"action": "store_true"}), ("--stt", {"action": "store_true"}),
-                     ("--turn-taking", {"choices": ["atd", "vad"], "default": "atd"}),
-                     ("--atd-url", {"default": os.environ.get("ATD_URL", DEFAULT_ATD_URL)}),
-                     ("--max-think", {"type": int, "default": 8192}), ("--tts-key-env", {"default": "FISH_API_KEY"}),
-                     ("--tts", {"choices": ["server", "fish"], "default": "server"}),
-                     ("--no-record", {"dest": "record", "action": "store_false"}), ("--out-root", {"default": OUT_ROOT}),
-                     ("--host", {"default": "127.0.0.1"}), ("--port", {"type": int, "default": 8765})]:
-        p.add_argument(flag, **kw)
-    for flag in ("--tts-url", "--tts-model", "--fish-key-file", "--voice", "--voice-text"):
-        p.add_argument(flag, default="")
-    args = p.parse_args()
-    service, closables = real_service(args)
-    try:
-        asyncio.run(serve_forever(service, args.host, args.port))
-    finally:
-        for obj in reversed(closables): getattr(obj, "close", lambda: None)()
-
+from tws.dual.web_cli import main, parser, real_service, serve_forever  # noqa: E402,F401
 
 if __name__ == "__main__":
     main()
