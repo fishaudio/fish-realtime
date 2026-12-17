@@ -263,10 +263,10 @@ async def scenario_barge_in() -> dict:
         done1_idx = events.index(dones[0])
         leaked = [e for e in events[done1_idx + 1:] if e.get("response_id") == r1_id]
         assert not leaked, leaked
-        # Turn 2's thinker request carries the interrupted assistant turn in messages
+        # Turn 2's thinker request carries the interrupted assistant turn tagged with [interrupted by user]
         last_msgs = chat.requests[-1]["messages"]
         assistants = [m for m in last_msgs if m["role"] == "assistant"]
-        assert len(assistants) >= 2, last_msgs  # interrupted turn 1 + current turn 2 continuation
+        assert len(assistants) >= 2 and assistants[0]["content"].endswith(" [interrupted by user]"), last_msgs
         return {"turn1_status": dones[0]["response"]["status"], "turn2_status": dones[1]["response"]["status"],
                 "leaked_after_done": len(leaked)}
     finally:

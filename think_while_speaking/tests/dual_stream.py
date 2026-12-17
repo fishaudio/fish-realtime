@@ -456,10 +456,10 @@ def check_routing() -> dict:
 
 
 def check_after_cut() -> dict:
-    """After a cut-off answer A says nothing while F thinks (not even the opening), then answers
-    in F's own answer turn (the final note, no request)."""
+    """After a cut-off answer, the kept played prefix carries [interrupted by user] and the next
+    turn still thinks while speaking."""
     history = [*USER, Turn("assistant", text="第1步是读题，", interrupted=True), Turn("user", text="换个问题。")]
-    turn = DualTurn(ScriptedThinker(), config(), history, True)
+    turn = DualTurn(ScriptedThinker(), config(first_segment="think_first", opening=""), history, True)
     for _ in range(5000):
         if turn.done:
             break
@@ -467,12 +467,13 @@ def check_after_cut() -> dict:
             turn.step_answer()
         elif turn.thinking:
             turn.step_think()
-    assert turn.done and turn.calls and all(c.kind == "final" for c in turn.calls), kinds(turn)
-    context = turn.calls[0].context
-    assert (FINAL_NOTE + SPOKEN_STYLE + CLOSE) in context and MID_FIRST not in context and MID_NEXT not in context, \
-        context[-200:]
+    assert turn.done and turn.calls, kinds(turn)
+    assert any(c.kind == "think" for c in turn.calls) and turn.calls[-1].kind == "final", kinds(turn)
+    think_call = next(c for c in turn.calls if c.kind == "think")
+    assert "第1步是读题， [interrupted by user]" in think_call.context, think_call.context[:300]
+    assert MID_FIRST in think_call.context, think_call.context[-200:]
     assert turn.committed, turn.describe()
-    return {"after_cut": kinds(turn)[:2]}
+    return {"after_cut": kinds(turn)[:3]}
 
 
 def main() -> None:

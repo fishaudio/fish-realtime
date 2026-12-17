@@ -352,7 +352,7 @@ class RealtimeSession(RealtimeProto):
             if unheard:
                 self.history = [m for m in self.history if not any(m is u for u in unheard)]
             said = heard(reply.words, now)
-            if said or reply.words:
+            if said:  # drop unheard replies; non-empty interrupted turns carry [interrupted by user] in render_turns
                 self.history.append(Turn("assistant", text=said, interrupted=(status == "cancelled")))
         if on_air is not None:
             on_air.closing = False

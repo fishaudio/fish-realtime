@@ -21,7 +21,7 @@ Contexts are built in four ways:
   was reached), one final-continuation session closes F's own block with the "finished"
   (``pace.FINAL_NOTE``) or "cut off" (``LIMIT_NOTE``) note, feeds the answer so far and decodes
   the rest (the conclusion, or a correction) in F's own answer turn, call after call; its turn
-  end ends the turn. Right after a cut-off answer (``after_cut``) A says nothing before F closes;
+  end ends the turn;
 - without thinking, one session whose think block holds only the spoken style decodes the
   whole answer.
 
@@ -74,10 +74,11 @@ from tws.model.template import THINK_OPEN
 from tws.runtime.loop import Turn
 from tws.runtime.session import Session
 
-__all__ = ["CLOSE_THINK", "SEGMENT_PUNCT", "Call", "Cancelled", "DualTurn", "completes_boundary", "fork",
-           "render_context", "render_turns", "wants_thinking"]
+__all__ = ["CLOSE_THINK", "INTERRUPTED_TAG", "SEGMENT_PUNCT", "Call", "Cancelled", "DualTurn",
+           "completes_boundary", "fork", "render_context", "render_turns", "wants_thinking"]
 USER_OPEN = "<|im_start|>user\n"
 ASSISTANT_OPEN = "<|im_start|>assistant\n"
+INTERRUPTED_TAG = " [interrupted by user]"
 PUNCT = re.compile(r"[\s\W_]+")
 
 
@@ -103,7 +104,8 @@ def render_turns(adapter: ModelAdapter, history: Sequence[Turn], system_prompt: 
         pieces.append(TextPiece(adapter.tokenize(f"<|im_start|>system\n{system_prompt}<|im_end|>\n")))
     for turn in history:
         if turn.role != "user":
-            pieces.append(TextPiece(adapter.tokenize(f"<|im_start|>{turn.role}\n{turn.text}<|im_end|>\n")))
+            text = f"{turn.text}{INTERRUPTED_TAG}" if (turn.role == "assistant" and turn.interrupted and turn.text) else turn.text
+            pieces.append(TextPiece(adapter.tokenize(f"<|im_start|>{turn.role}\n{text}<|im_end|>\n")))
             continue
         pieces.append(TextPiece(adapter.tokenize(USER_OPEN)))
         audio = [torch.as_tensor(c.samples) for c in turn.audio if c.samples is not None]
@@ -169,9 +171,6 @@ class DualTurn(Articulation):
         self.banned_sets = {id(b): frozenset(b) for b in (self.banned_end, self.banned, self.think_banned)}
         self.unmasked = 0  # banned ids an engine stream produced (each ended its stream's turn)
         self.history = list(history)
-        # After a cut-off answer A waits for F so mid-thought prompts do not revive the cancelled turn.
-        last = next((t for t in reversed(self.history) if t.role == "assistant"), None)  # an answer cut before any
-        self.after_cut = last is not None and last.interrupted  # of it played has no turn (dual.live): look back
         self.thinker: Session | None = None
         self.think_ids: list[int] = []
         self.closed_by: str | None = None  # "model" (</think>), "limit" (max_think) or "unmasked" (engine)
@@ -223,7 +222,7 @@ class DualTurn(Articulation):
             return False
         if not self.thinking:
             return True
-        return not self.after_cut and self.pace.reason(len(self.think_ids)) is not None
+        return self.pace.reason(len(self.think_ids)) is not None
 
     def thought(self) -> str:
         return self.adapter.detokenize(self.think_ids)

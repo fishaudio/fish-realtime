@@ -190,7 +190,10 @@ def check_barge_in() -> dict:
     def started(g: int) -> Callable[[], bool]:
         return lambda: holder[0].player.consumed[g] > 0.3
 
-    script = [(lambda: True, TurnEnd), (started(1), BargeIn), (lambda: holder[0].status.get(1) == "cancelled", TurnEnd),
+    def heard_one() -> bool:
+        return bool(holder[0].ledger.played_text(1)) and holder[0].player.consumed[1] > 0.3
+
+    script = [(lambda: True, TurnEnd), (heard_one, BargeIn), (lambda: holder[0].status.get(1) == "cancelled", TurnEnd),
               (started(2), Backchannel)]
     live = session(WhenTurnTaking(script))
     holder.append(live)
