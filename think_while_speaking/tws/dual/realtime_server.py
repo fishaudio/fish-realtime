@@ -94,7 +94,7 @@ async def _start(app: web.Application) -> None:
         if args.mock:
             from tws.model.mock import MockAdapter
             adapter = MockAdapter()
-            cfg = load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial",
+            cfg = load_dual(first_segment="speak_first", think_mode="always", joint="serial",
                             temperature=args.temperature)
             tts = silent_speech(0.05)
         else:

@@ -79,7 +79,8 @@ def noise(seconds: float, seed: int = 0) -> np.ndarray:
 
 
 def config(**kw):
-    base = {"min_segment_tokens": 6, "max_segment_tokens": 30, "think_step_tokens": 6, "think_mode": "auto"}
+    base = {"min_segment_tokens": 6, "max_segment_tokens": 30, "think_step_tokens": 6, "think_mode": "auto",
+            "opener_max_tokens": 64, "opener_grace_tokens": 16}
     return load_dual(None, **{**base, **kw})
 
 
@@ -116,7 +117,7 @@ def of(live, event: str, g: int | None = None) -> list[dict]:
 def check_concurrent_thinking() -> dict:
     """Input stops right after the turn end, yet thinking keeps advancing during playback,
     later segments see the new thinking, and speaking never starves thinking."""
-    live = session(WhenTurnTaking([(lambda: True, TurnEnd)]))
+    live = session(WhenTurnTaking([(lambda: True, TurnEnd)]), tau_seconds=4.5)
     until = live.run(PausedMic([Clip(noise(0.64))], pause_at=0.7))
     report = live.report()
     first_audio = live.player.spans[0]["start"]
@@ -406,12 +407,11 @@ def check_streamed_speech() -> dict:
 
 
 def check_first_call_ignores_tau() -> dict:
-    """With an opening and a tau that waits for an empty buffer, the first model segment is
-    still decoded while the opening is buffered; later ones wait for the buffer to drain."""
-    opening = "嗯，" * 30  # 12 s of mock audio: still playing when the prefill is done
-    live = session(WhenTurnTaking([(lambda: True, TurnEnd)]), opening=opening, tau_seconds=0.01, tau_auto=False)
+    """With a dynamic opener and a tau that waits for an empty buffer, the first substantive
+    segment is still decoded while the opener is buffered; later ones wait for the buffer to drain."""
+    live = session(WhenTurnTaking([(lambda: True, TurnEnd)]), tau_seconds=0.01, tau_auto=False)
     live.run(FileMic([Clip(noise(0.64))], tail_seconds=40.0))
-    steps = [e for e in of(live, "answer_step", 1) if e["kind"] != "opening"]
+    steps = [e for e in of(live, "answer_step", 1) if e["kind"] != "opener"]
     assert live.status == {1: "done"} and steps[0]["text"] and steps[0]["buffered"] > 1.0, steps[:2]
     assert all(e["buffered"] <= 0.01 for e in steps[1:]), steps  # logged rounded to 10 ms
     return {"first_call_buffered": steps[0]["buffered"]}

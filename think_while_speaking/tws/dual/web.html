@@ -212,7 +212,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const RATE = 16000, PACKET = 1280, WINDOW = 12;  // 80 ms microphone packets; seconds on the stream timeline
-const KIND = { opening: "开场白", think: "F 未想完", final: "F 想完后", answer: "回答" };
+const KIND = { opener: "开场白", think: "F 未想完", final: "F 想完后", answer: "回答" };
 // first-speech thresholds: A's first substantive call once F has the first number of tokens up to a sentence end,
 // or at the second number without one (the service's PACES)
 const PACES = [["240/320", "默认"], ["120/160", ""], ["80/120", ""]];

@@ -26,7 +26,23 @@ JOINT_MODES = ("serial", "interleave", "batch")
 ENGINE = {"joint": "serial", "listen_ahead": False, "first_segment": "think_first", "draft_one_segment": True,
           "first_think_tokens": 240, "think_first_tokens": 320, "pace_tokens": 80, "pace_max_tokens": 128,
           "first_min_segment_tokens": 8, "min_segment_tokens": 16, "emit_min_chars": 8,
-          "content_gate": False}
+          "opener_max_tokens": 20, "opener_grace_tokens": 12, "content_gate": False}
+
+DEFAULT_SIMPLE_TURNS: tuple[str, ...] = (
+    # Chinese
+    "你好", "您好", "谢谢", "多谢", "再见", "拜拜", "好的", "好", "好啊", "好吧", "好的呀",
+    "可以", "行", "行吧", "没问题", "没事", "没事儿", "算了", "嗯", "嗯嗯", "嗯哼", "哦", "哦哦", "噢",
+    "对", "是的", "明白", "知道了", "收到", "哈哈", "喂", "喂喂", "在吗", "能听到吗", "听得到吗",
+    "怎么了", "怎么回事", "怎么回事啊", "啥情况", "稍等", "等一下", "等等",
+    # English
+    "hi", "hello", "hey", "thanks", "thank you", "bye", "goodbye", "ok", "okay", "yes", "yeah", "yep",
+    "no", "nope", "sure", "got it", "gotcha", "sounds good", "alright", "all right", "no problem",
+    "never mind", "wait", "hold on", "what happened", "can you hear me",
+    # Japanese
+    "こんにちは", "おはよう", "おはようございます", "こんばんは", "ありがとう", "ありがとうございます",
+    "さようなら", "バイバイ", "はい", "うん", "了解", "わかりました", "オッケー", "大丈夫", "いいよ",
+    "もしもし", "ちょっと待って", "どうしたの", "なるほど",
+)
 
 
 @dataclass(frozen=True)
@@ -52,9 +68,9 @@ class DualConfig:
     joint: str = "batch"  # how F runs during an A call (``dual.joint``): serial | interleave | batch
     seconds_per_char: float = 0.2  # scheduling estimate for audio not synthesized yet
     think_mode: str = "auto"  # always | never | auto (rules below, no model call)
-    simple_turns: tuple[str, ...] = ("你好", "您好", "谢谢", "多谢", "再见", "好的", "嗯", "对", "是的",
-                                     "hi", "hello", "thanks", "thank you", "bye", "ok", "okay", "yes")
-    opening: str = ""  # fixed text instead of the generated opener (speak_first); none by default
+    simple_turns: tuple[str, ...] = DEFAULT_SIMPLE_TURNS
+    opener_max_tokens: int = 20  # soft token target for dynamic speak_first opener (~MPS 20 text tokens)
+    opener_grace_tokens: int = 12  # extra grace window after soft target to finish a safe sentence/clause boundary
     system_prompt: str = ""  # none: F sees no speaking rules; A gets them in its fork (``dual.pace``)
     temperature: float = 0.0
     hold_chars: int = 48  # spoken-text processor: longest text held for a closing delimiter
@@ -66,10 +82,12 @@ class DualConfig:
             raise ValueError(f"joint must be one of {JOINT_MODES}, got {self.joint!r}")
         if self.tau_seconds < 0 or self.tau_margin < 0:
             raise ValueError("tau_seconds and tau_margin must not be negative")
+        if self.opener_grace_tokens < 0:
+            raise ValueError("opener_grace_tokens must not be negative")
         if self.pace_tokens > self.pace_max_tokens or self.first_think_tokens > self.policy.think_first_tokens:
             raise ValueError("pace_tokens / first_think_tokens must not exceed pace_max_tokens / think_first_tokens")
         for name in ("min_segment_tokens", "first_min_segment_tokens", "think_step_tokens", "first_think_tokens",
-                     "pace_tokens", "max_pending_segments", "emit_min_chars", "hold_chars"):
+                     "pace_tokens", "max_pending_segments", "emit_min_chars", "hold_chars", "opener_max_tokens"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be positive")
         return self

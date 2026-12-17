@@ -33,7 +33,7 @@ TAPE = "我先看看。答案是四十二，没错。"
 
 def drive(adapter, mode: str, **kw):
     """Begin calls when paced, tick them per ``mode``, take chunks at once (no queue cap)."""
-    turn = DualTurn(adapter, config(opening="", joint=mode, first_think_tokens=9, think_first_tokens=18, **kw),
+    turn = DualTurn(adapter, config(joint=mode, first_think_tokens=9, think_first_tokens=18, **kw),
                     USER, think=True)
     chunks, during = [], 0
     for _ in range(20000):
@@ -92,7 +92,7 @@ def check_modes() -> dict:
 
 def check_cancel_in_pair() -> dict:
     adapter, cancelled = TapeThinker(TAPE), [False]
-    turn = DualTurn(adapter, config(opening="", joint="batch"), USER, think=True, stop=lambda: cancelled[0])
+    turn = DualTurn(adapter, config(joint="batch"), USER, think=True, stop=lambda: cancelled[0])
     turn.step_think(2)
     turn.begin_call()
     joint.tick(turn, "batch")  # one token each, fine
@@ -116,17 +116,21 @@ def check_cancel_in_pair() -> dict:
 
 def check_sealed_opener() -> dict:
     adapter = TapeThinker("**我先看看。答案。")
-    turn = DualTurn(adapter, config(opening=""), USER, think=True)
+    turn = DualTurn(adapter, config(), USER, think=True)
     turn.step_think(2)
     turn.step_answer()  # the opener, cut at its sentence end inside the open emphasis
     assert turn.calls[0].kind == "opener" and turn.opening_chars == len(turn.committed) > 0, turn.describe()
     assert turn.answer.settled and not turn.spoken() and not turn._end_ok(), (turn.committed, turn.answer.uncommitted)
-    # An opener cut at its cap inside a spelled registered token: the unfinished prefix is
-    # dropped when it is sealed, so later text cannot complete the token across the boundary.
-    spelled, chunks, _ = drive(ByteTape("abc<|audio_start|>xyz."), "serial", max_segment_tokens=10,
-                               min_segment_tokens=1)
-    assert chunks[0].opening and chunks[0].text == "abc", chunks[0].text  # the prefix "<|audio" was dropped
+    # An opener cut inside a spelled registered token drops the unfinished prefix when sealed;
+    # with punctuation ("abc.") it emits cleanly, while without punctuation ("abc") A2 suppresses it cleanly.
+    spelled, chunks, _ = drive(ByteTape("abc.<|audio_start|>xyz."), "serial",
+                               opener_max_tokens=10, opener_grace_tokens=0, max_segment_tokens=10, min_segment_tokens=1)
+    assert chunks[0].opening and chunks[0].text == "abc.", chunks[0].text
     assert "<|audio_start|>" not in spelled.committed, spelled.committed
+    suppressed, chunks_nb, _ = drive(ByteTape("abc<|audio_start|>xyz."), "serial",
+                                     opener_max_tokens=10, opener_grace_tokens=0, max_segment_tokens=10, min_segment_tokens=1)
+    assert suppressed.calls[0].reason == "no_boundary" and suppressed.opening_chars == 0, suppressed.describe()
+    assert "<|audio_start|>" not in suppressed.committed and chunks_nb, suppressed.committed
     return {"sealed_opener": turn.committed, "sealed_spelled": [c.text for c in chunks]}
 
 
@@ -176,7 +180,7 @@ class PausingTape(ByteTape):
 def check_whitespace_tail() -> dict:
     """Calls that say "red", then only " ", then "blue.": the space leaves with the next text,
     so what was sent joins to the committed answer (the next turn's history)."""
-    turn = DualTurn(PausingTape("red blue.", {3, 4}), config(opening="", first_segment="think_first",
+    turn = DualTurn(PausingTape("red blue.", {3, 4}), config(first_segment="think_first",
                     first_think_tokens=1, think_first_tokens=1, min_segment_tokens=1), USER, think=True)
     sent = []
     while not turn.done:
@@ -198,7 +202,7 @@ def check_unspeakable_tail() -> dict:
 
 
 def check_cut_rules() -> dict:
-    first = {said or "nothing said": tape_call("ab,cdefghij,klmnop", said, opening="", first_min_segment_tokens=2,
+    first = {said or "nothing said": tape_call("ab,cdefghij,klmnop", said, first_min_segment_tokens=2,
                                                min_segment_tokens=8)[0] for said in ("", "说了。")}
     assert first == {"nothing said": "ab,", "说了。": "ab,cdefghij,"}, first
     cases = {"abc,defghijklmnop": "abc,", "abc，defghijklmnop": "abc，", "abcd.efghijklmnop": "abcd.",

@@ -30,7 +30,7 @@ SENTENCE = "先想。"  # 9 bytes: a sentence end every 9 tokens
 
 def run(think: str = SENTENCE * 60, **kw) -> tuple[DualTurn, TapeThinker]:
     adapter = TapeThinker(TAPE, think=think)
-    cfg = config(opening="", first_segment="think_first", first_think_tokens=24, think_first_tokens=48,
+    cfg = config(first_segment="think_first", first_think_tokens=24, think_first_tokens=48,
                  pace_tokens=16, pace_max_tokens=32, **kw)
     turn = DualTurn(adapter, cfg, USER, think=True)
     for _ in range(5000):

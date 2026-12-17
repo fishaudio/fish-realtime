@@ -165,7 +165,7 @@ def check_empty_draft() -> dict:
     """A draft that finishes without saying anything (an empty final-continuation hook) stays a
     draft: Resumed withdraws it without a trace; TurnEnd settles it once."""
     register_final_continuation("smoke-empty", lambda r: "")
-    cfg = dict(final_continuation="smoke-empty", opening="", first_segment="think_first", think_mode="always",
+    cfg = dict(final_continuation="smoke-empty", first_segment="think_first", think_mode="always",
                max_think_tokens=1)
     out = {}
     for name, then in (("resumed", [Resumed, TurnEnd]), ("turn_end", [TurnEnd])):

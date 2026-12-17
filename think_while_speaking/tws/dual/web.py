@@ -409,7 +409,7 @@ def real_service(args) -> tuple[VoiceService, list]:
     try:
         if args.mock:
             atd, adapter = None, mock_mod.MockAdapter()
-            config = cfg_mod.load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
+            config = cfg_mod.load_dual(first_segment="speak_first", think_mode="always", joint="serial")
             speech, model_name, speech_name = demo_mod.silent_speech(0.05), "mock", "silent"
         else:
             atd = atd_mod.ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None
@@ -432,7 +432,7 @@ def real_service(args) -> tuple[VoiceService, list]:
         info = {"model": model_name, "speech": speech_name,
                 "turn_taking": "Realtime1-Mini-ATD" if atd is not None else "Energy VAD",
                 "transcript": "Fish 实时转写" if args.stt else "关闭",
-                "opening": config.opening, "think_mode": config.think_mode}
+                "first_segment": config.policy.first_segment, "think_mode": config.think_mode}
         stt = (lambda on_text: FishStt(args.fish_key_file, on_text, key_env=args.tts_key_env)) if args.stt else None
     except BaseException:
         for obj in reversed(closables):

@@ -33,7 +33,7 @@ from tests.dual_stream import USER, ReplacingThinker, ScriptedThinker, config, d
 
 # No opener and almost no wait: A's first call comes after one F token, as these commit-path
 # cases were written for (the opener path is covered by ``tests.dual_stream``).
-NOW = {"opening": "", "first_segment": "think_first", "first_think_tokens": 1, "think_first_tokens": 1}
+NOW = {"first_segment": "think_first", "first_think_tokens": 1, "think_first_tokens": 1}
 
 
 class TapeThinker(ReplacingThinker):
@@ -51,6 +51,7 @@ class TapeThinker(ReplacingThinker):
         return super().extend(cache, pieces)
 
     def _next(self, ids: list[int]) -> torch.Tensor:
+        from tws.dual.pace import OPEN_THINK_GUARD
         seq = self._bytes(ids)
         head = b"<|im_start|>assistant\n<think>\n"
         body = seq[seq.rfind(head) + len(head):]
@@ -59,6 +60,9 @@ class TapeThinker(ReplacingThinker):
             return self._logits(self.think_text[len(body)] if len(body) < len(self.think_text)
                                 else self.special.think_close)
         answer = answer.lstrip(b"\n")
+        if self.opening and OPEN_THINK_GUARD.encode() in think:
+            op = self.opening.encode()
+            return self._logits(op[len(answer)] if len(answer) < len(op) else self.special.im_end)
         vocab = vocab_of(self)
         for j in range(len(self.tape), -1, -1):
             shown = AnswerText(list(vocab.controls), self.hold, vocab)
@@ -82,7 +86,7 @@ def check_spelled_controls() -> dict:
     # Held text (after an emphasis opener) holding a spelled turn end, when F closes and the
     # final session is built from it: fed as bytes, never as the turn-end id.
     adapter = TapeThinker("")
-    turn = DualTurn(adapter, config(opening=""), USER, think=True)
+    turn = DualTurn(adapter, config(), USER, think=True)
     while turn.thinking:
         turn.step_think(64)
     turn.answer.push_text("答案是**4<|im_end|>2")
@@ -120,11 +124,17 @@ class EndFirstThinker(ScriptedThinker):
 
 
 class BacktickThinker(ScriptedThinker):
-    """After the opening it writes a backtick and would rather end there; its second choice,
+    """After the dynamic opener it writes a backtick and would rather end there; its second choice,
     and what follows, is the real answer "hi"."""
 
+    OPENER = "嗯，我想一下。"
+
     def _speak(self, think: str, answer: bytes) -> torch.Tensor:
-        body = answer.removeprefix(config().opening.encode())
+        from tws.dual.pace import OPEN_THINK_GUARD
+        if OPEN_THINK_GUARD in think:
+            op = self.OPENER.encode()
+            return self._logits(op[len(answer)] if len(answer) < len(op) else self.special.im_end)
+        body = answer.removeprefix(self.OPENER.encode())
         sp = self.special
         script = {b"": [ord("`")], b"`": [sp.im_end, ord("h")], b"`h": [ord("i")], b"`hi": [sp.im_end]}
         return self._logits(*script.get(body, [sp.im_end]))
@@ -134,8 +144,7 @@ def check_short_answer() -> dict:
     out = {}
     for name, think, opening in (("no_think", False, ""), ("after_opening", True, "嗯，我想一下。")):
         adapter = TapeThinker("hi", think="想。", opening=opening)
-        turn = drive(adapter, config(opening=opening, min_segment_tokens=6, max_segment_tokens=30), think=think,
-                     checks=False)
+        turn = drive(adapter, config(min_segment_tokens=6, max_segment_tokens=30), think=think, checks=False)
         assert turn.committed == opening + "hi" and turn.ended_by == "turn_end", turn.describe()
         out[name] = turn.continuation_tokens
     assert out["no_think"] == 3, out  # "h", "i", and the turn end
@@ -145,7 +154,7 @@ def check_short_answer() -> dict:
     # A backtick after the opening is removed by the commit path, so it is not an answer:
     # the turn end stays masked until "hi" is said (F closes before the first model segment).
     turn = drive(BacktickThinker(), config(think_step_tokens=400), checks=False)
-    assert turn.committed == config().opening + "hi" and turn.ended_by == "turn_end", turn.describe()
+    assert turn.committed == BacktickThinker.OPENER + "hi" and turn.ended_by == "turn_end", turn.describe()
     out["backtick_then_answer"] = turn.continuation_tokens
     return {"short_answer_tokens": out}
 
@@ -227,7 +236,7 @@ def check_cancel_in_forward() -> dict:
     assert len(turn.think_ids) == 9, turn.think_ids  # the cancelled forward's token is dropped
     adapter = CancelDuringAudio()
     chunks = [UserChunk((i + 1) * 0.32, torch.zeros(5120)) for i in range(3)]
-    turn = DualTurn(adapter, config(opening=""), [Turn("user", audio=chunks)], think=True,
+    turn = DualTurn(adapter, config(), [Turn("user", audio=chunks)], think=True,
                     stop=lambda: adapter.cancelled)
     try:
         turn.step_think()

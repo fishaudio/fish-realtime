@@ -3,8 +3,9 @@ speaks only after Formulation (F) has formed new thinking since A last looked, a
 asks at the end of F's thinking (Way A: in-place ``</think>`` closure compatible with standard
 ``vLLM-Omni`` / ``SGLang-Omni`` ``/v1/chat/completions`` ``continue_final_message``).
 
-- ``speak_first``: the turn opens with one call that does not wait (the opener: one short,
-  non-conclusive sentence, ``OPEN_NOTE``; a fixed ``opening`` replaces it);
+- ``speak_first``: the turn opens with one model-generated opener (``OPEN_NOTE`` in a trailing
+  user turn + ``OPEN_THINK_GUARD`` inside closed ``<think>``, zero hardcoded scripts) in parallel
+  with Formulation;
 - the first substantive (non-opener) call waits until F's new thinking has had a sentence end
   after at least ``first_think_tokens`` tokens, or reaches ``think_first_tokens`` without one;
   every later call while F thinks waits for ``pace_tokens`` / ``pace_max_tokens`` the same way.
@@ -25,12 +26,30 @@ from tws.dual.config import DualConfig
 # Kept short: every A call prefills it after F's cached thinking prefix.
 SPOKEN_FORM = "不用 Markdown 和列表，公式说成能念的话。"
 SPOKEN_STYLE = "回答会被朗读：用口语，" + SPOKEN_FORM
-OPEN_NOTE = "思考刚开始。先用一句话自然地回应，比如复述问题要点，不给结论或数字，说完就结束。"
+# Natural dynamic speak_first opener prompt (no hardcoded filler; avoids exam-question framing
+# that could induce fabricated problems on casual voice turns).
+OPEN_NOTE = (
+    "思考刚开始。只围绕用户刚刚实际说的内容，用用户说的语言（除非用户指定了语言）自然回应一句极短的口语（8到18个字，以标点收尾）；"
+    "如果是闲聊、打招呼或表达情绪，顺着对方的话自然接一句；如果是需要分析或计算的问题，先顺着对方提到的话题自然切入（勿照抄原话），"
+    "不提前给结论或数字，绝不编造用户没提过的话题或题目，说完这句立刻结束。"
+)
+OPEN_THINK_GUARD = (
+    "思考刚开始。只顺着用户刚才实际说的话自然回应一句极短口语并带标点结束，绝不编造用户没提过的题目或内容；"
+    "若是分析计算问题先不给结论或数字。"
+)
 LANGUAGE = "用户明确要求了回答语言就用那种语言，否则用用户这次提问时说的语言，不以录音素材的语言为准。"
 FINAL_NOTE = ("思考已完成。用口语简短回答，" + LANGUAGE + "用一两句话讲关键理由，最后说出结论，说完就结束；"
               "前面说过的不重复，说错了就明确纠正。")
+FINAL_NOTE_AFTER_OPENER = (
+    "思考已完成。你刚才只说了开头一句话，请直接顺着把真正想回复的内容用口语简短讲完，切勿留空，也不要重复刚才的开头；"
+    + LANGUAGE + "如果刚才说偏或说错了就明确纠正。"
+)
 LIMIT_NOTE = ("思考被截断了。根据已有思考尽量补完，用口语简短回答，" + LANGUAGE + "用一两句话讲关键理由，最后说出结论，"
               "说完就结束；前面说过的不重复，说错了就明确纠正。")
+LIMIT_NOTE_AFTER_OPENER = (
+    "思考达到上限并已截断。你刚才只说了开头一句话，请根据已有思考直接把回复用口语简短讲完，切勿留空，不重复开头；"
+    + LANGUAGE + "说偏或说错了就明确纠正。"
+)
 MID_NO_TOOL = "思考完成前不要调用工具。"
 FINAL_NOTE_TOOLS = ("思考已完成。如果需要调用工具就按格式发起工具调用，调用前可简短口语告知用户；否则用口语简短回答，"
                     + LANGUAGE + "前面说过的不重复，说错了就明确纠正。")
@@ -38,6 +57,7 @@ LIMIT_NOTE_TOOLS = ("思考被截断了。如果需要调用工具就按格式�
                     + LANGUAGE + "前面说过的不重复，说错了就明确纠正。")
 # Way A mid-thought notes: appended in place at the end of F's <think> prefix before </think>,
 # keeping the default chat template and 100% prefix-cache hit on audio + F's reasoning.
+PIVOT_DRIFT = "如果前面已说的话偏离了思考里的正题，立刻简短转回思考真正要回应的内容，绝不顺着偏题前文继续编；"
 MID_RULES = ("只说思考里已经确定的内容，不自行补算；假设就说成假设；不说打算怎么做；推理或计算题的最终结论（是或否、选哪一项、"
              "最后的数值）思考完成前不说，即使已经想到也不提前说，可以先讲思考里已经推出的一步；"
              "不复述题目或用户的话，不讲回答的安排；问题本身不是问录音的，就不描述录音、声音或说话人。")
@@ -45,7 +65,7 @@ ONLY_DECIDED = "思考里决定回答哪个问题，就只讲那个问题。"
 MID_FIRST = ("思考尚未完成。先用一句口语开始回答用户；" + LANGUAGE + ONLY_DECIDED + MID_RULES
              + "不要开场白；思考里还没确定任何内容就直接结束，什么也不说。")
 MID_NEXT = ("思考尚未完成，你已经对用户说出了下面回答里的内容。如果思考里又确定了新的内容，就用一句口语接着往下说；"
-            + LANGUAGE + ONLY_DECIDED + MID_RULES + "不重复已讲的内容，不要开场白；没有新内容就直接结束，什么也不说。")
+            + LANGUAGE + ONLY_DECIDED + PIVOT_DRIFT + MID_RULES + "不重复已讲的内容，不要开场白；没有新内容就直接结束，什么也不说。")
 
 # Optional post-think contradiction check & correction (``correct.Correction``, ``correct_said``).
 CONFLICT_CHECK = ("思考已完成。你已经对用户说出的话是：「{said}」。只看同一对象、同一步骤的判断：这段话里是否有某个"

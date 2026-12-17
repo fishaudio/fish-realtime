@@ -152,7 +152,7 @@ def main() -> None:
         if args.mock:
             from tws.model.mock import MockAdapter
             atd, adapter = None, MockAdapter()
-            config = load_dual(first_segment="speak_first", opening="", think_mode="always", joint="serial")
+            config = load_dual(first_segment="speak_first", think_mode="always", joint="serial")
             speech = silent_speech(0.02)
         else:
             atd = ATDTurnTaking(args.atd_url) if args.turn_taking == "atd" else None

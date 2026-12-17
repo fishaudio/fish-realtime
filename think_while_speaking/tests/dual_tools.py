@@ -213,7 +213,7 @@ def check_mid_block_and_final_tools(server_parses: bool = False) -> dict:
     srv = ScriptedToolChatServer(server_parses=server_parses)
     ad = OpenAIChatAdapter(srv.url, text=ScriptedThinker(), server_parses=server_parses)
     try:
-        cfg = config(opening="", joint="serial", first_segment="think_first",
+        cfg = config(joint="serial", first_segment="think_first",
                      first_think_tokens=15, think_first_tokens=30, pace_tokens=60, pace_max_tokens=120)
         turn = DualTurn(ad, cfg, USER, think=True, tools=TOOLS_CHAT)
         while not turn.done:
