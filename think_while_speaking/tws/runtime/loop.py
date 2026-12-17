@@ -27,10 +27,12 @@ from tws.runtime.turntaking import TurnTakingAdapter
 
 @dataclass
 class Turn:
-    role: str  # "user" or "assistant"
+    role: str  # "user", "assistant", "tool", or "system"
     text: str = ""
     audio: list[UserChunk] = field(default_factory=list)
     interrupted: bool = False
+    tool_calls: tuple = ()  # tuple[ToolCall, ...] on assistant turns that invoked tools
+    tool_call_id: str = ""  # tool call id on role="tool" turns
 
 
 class Responder(Protocol):

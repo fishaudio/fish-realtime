@@ -31,7 +31,7 @@ OpenAI Realtime client / browser / WAV
 | **Agent model** | Public `vLLM-Omni` / `SGLang-Omni` `/v1/chat/completions` (`input_audio` WAV base64) | Same public `vLLM-Omni` / `SGLang-Omni` `/v1/chat/completions` (`tws/model/openai_chat.py`, Way A `continue_final_message=true`) |
 | **Turn detection** | `atd_server` (`fishaudio/realtime1-mini-atd`, 320 ms WS) | Connects directly to the same `realtime/atd_server` (`/v1/atd/session?sr=16000`), or `--turn-taking vad` (`web` / `demo`) |
 | **Speech (TTS)** | `--tts server` (`s2-pro` `/v1/audio/speech`, `voices/agent.wav`) or `--tts fish` (`FISH_API_KEY`) | Same `--tts server` (reuses `../realtime/voices/agent.wav`, 44.1 kHz → 16 kHz via `soxr`) and `--tts fish` |
-| **Client interfaces** | OpenAI Realtime GA WebSocket (`/v1/realtime`, with tool calling) | **All three**: OpenAI Realtime GA WebSocket (`tws.dual.realtime_server`, voice-only, compatible with `evals/duplex_interaction`), browser AudioWorklet UI (`tws.dual.web`), and offline WAV CLI (`tws.dual.demo`) |
+| **Client interfaces** | OpenAI Realtime GA WebSocket (`/v1/realtime`, with tool calling) | **All three**: OpenAI Realtime GA WebSocket (`tws.dual.realtime_server`, with multi-step tool calling, compatible with `evals/duplex_interaction` and `evals/tau_voice`), browser AudioWorklet UI (`tws.dual.web`), and offline WAV CLI (`tws.dual.demo`) |
 
 ## Directory Structure
 
@@ -40,14 +40,14 @@ think_while_speaking/
 ├── requirements.txt
 ├── tws/
 │   ├── model/      # ModelAdapter interface, 16 kHz WAV helpers, OpenAIChatAdapter (/v1/chat/completions),
-│   │               # chat_format (Way A payload + chat_template normalization), MockAdapter
+│   │               # chat_format (Way A payload + chat_template normalization), chat_stream, tools, MockAdapter
 │   ├── policy/     # Shared scheduling policy config (PolicyConfig, default.yaml)
 │   ├── runtime/    # Events, playback ledger, session abstraction, TurnTakingAdapter
 │   └── dual/       # DualTurn, Mind Pacing, Articulation, SpokenText/MathSpeech, DualEngine,
 │                   # ATDTurnTaking, EnergyVAD, LiveSession, SpeechServerTTS / FishStreamTTS, FishStt,
-│                   # OpenAI Realtime server (realtime_server.py / realtime_session.py / realtime_wire.py),
+│                   # OpenAI Realtime server (realtime_{server,session,proto,wire}.py),
 │                   # Browser UI (web.py + web.html), WAV CLI (demo.py)
-└── tests/          # 17 CPU unit & loopback integration tests (including /v1/chat/completions & /v1/realtime)
+└── tests/          # 18 CPU unit & loopback integration tests (/v1/chat/completions, /v1/realtime, tool calling)
 ```
 
 ## Quickstart (CPU, Immediately Runnable)
@@ -56,7 +56,7 @@ think_while_speaking/
 cd think_while_speaking
 pip install -r requirements.txt
 
-# 1. Run all 17 CPU tests (no GPU, no external servers required)
+# 1. Run all 18 CPU tests (no GPU, no external servers required)
 python -m pytest -q tests
 
 # 2. Offline dual-stream demo on CPU (MockAdapter + silent audio)
@@ -98,7 +98,7 @@ Then launch any of the three Think-While-Speaking entrypoints from `think_while_
 cd ../think_while_speaking
 
 # Option A: OpenAI Realtime GA WebSocket server (ws://127.0.0.1:8795/v1/realtime, GET /health)
-# Compatible with ../evals/duplex_interaction
+# Compatible with ../evals/duplex_interaction and ../evals/tau_voice (add --server-parses if the server enables parsers)
 python -m tws.dual.realtime_server \
   --thinker-url http://127.0.0.1:8000/v1 \
   --thinker-model fishaudio/realtime1-mini-thinker \
@@ -135,9 +135,8 @@ Useful flags:
 ## Verification Scope & Known Limitations
 
 > [!IMPORTANT]
-> - **Verified on CPU loopback**: all 17 tests in `tests/` pass (scripted `/v1/chat/completions` streaming, `--reasoning-parser` compatibility, Way A `continue_final_message` payload & `chat_template.jinja` whitespace normalization, `input_audio` WAV encoding, loopback ATD, loopback `/v1/realtime` draft/overlap/barge-in, browser `/ws`, and WAV replay).
-> - **Live GPU `vLLM-Omni` / `SGLang-Omni` end-to-end check pending**: multimodal `input_audio` requests combined with `continue_final_message=true`, `add_generation_prompt=false`, `stop=["</think>"]`, and `include_stop_str_in_output=true` have not yet been verified on a live GPU `vLLM-Omni` server. Keep `--max-think` at or below `max_new_tokens` (automatic in all CLI entrypoints) so Formulation completes in a single request without mid-`<think>` continuation.
-> - **No tool calling in `/v1/realtime`**: `tws.dual.realtime_server` targets voice-only full-duplex conversation (`evals/duplex_interaction`). For tool-calling benchmarks (`evals/tau_voice`), continue using [`realtime/`](../realtime).
+> - **Verified on CPU loopback**: all 18 tests in `tests/` pass (scripted `/v1/chat/completions` streaming, `--reasoning-parser` and `--server-parses` compatibility, Way A `continue_final_message` payload & `chat_template.jinja` whitespace normalization, `input_audio` WAV encoding, mid-thought tool blocking + final multi-step tool calling, loopback ATD, loopback `/v1/realtime` draft/overlap/barge-in, browser `/ws`, and WAV replay).
+> - **Live GPU `vLLM-Omni` / `SGLang-Omni` end-to-end check pending**: multimodal `input_audio` requests combined with `continue_final_message=true`, `add_generation_prompt=false`, `stop=["</think>"]`, and post-thinking `<tool_call>` continuation have not yet been verified on a live GPU server. Keep `--max-think` at or below `max_new_tokens` (automatic in all CLI entrypoints) so Formulation completes in a single request without mid-`<think>` continuation.
 
 ## Tests
 

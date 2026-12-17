@@ -257,6 +257,7 @@ class Response:
     """In-flight OpenAI Realtime response state tracked across ``Playout`` callbacks."""
 
     id: str = field(default_factory=lambda: new_id("resp"))
+    items: list = field(default_factory=list)  # finished function_call items
     message: dict | None = None
     filling: int = 0
     closing: bool = False
@@ -341,6 +342,9 @@ class Reply:
     model_error: str = ""
     generated: bool = False
     words: list[Spoken] = field(default_factory=list)
+    said: list[tuple[object, list[Spoken]]] = field(default_factory=list)
+    tool_calls: tuple = ()
+    rounds: int = 0
     response: Response | None = None
     clips: asyncio.Queue = field(default_factory=asyncio.Queue)
     active_clips: list[Clip] = field(default_factory=list)

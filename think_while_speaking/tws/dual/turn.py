@@ -102,8 +102,8 @@ def render_turns(adapter: ModelAdapter, history: Sequence[Turn], system_prompt: 
     if system_prompt:  # none: no system turn at all (as the checkpoint's own chat template)
         pieces.append(TextPiece(adapter.tokenize(f"<|im_start|>system\n{system_prompt}<|im_end|>\n")))
     for turn in history:
-        if turn.role == "assistant":
-            pieces.append(TextPiece(adapter.tokenize(f"<|im_start|>assistant\n{turn.text}<|im_end|>\n")))
+        if turn.role != "user":
+            pieces.append(TextPiece(adapter.tokenize(f"<|im_start|>{turn.role}\n{turn.text}<|im_end|>\n")))
             continue
         pieces.append(TextPiece(adapter.tokenize(USER_OPEN)))
         audio = [torch.as_tensor(c.samples) for c in turn.audio if c.samples is not None]
@@ -152,8 +152,11 @@ class SpeechCall:
 class DualTurn(Articulation):
     def __init__(self, adapter: ModelAdapter, config: DualConfig, history: Sequence[Turn], think: bool,
                  generation: int = 0, stop: Callable[[], bool] = lambda: False,
-                 generator: torch.Generator | None = None, listener=None, encoded: dict | None = None) -> None:
+                 generator: torch.Generator | None = None, listener=None, encoded: dict | None = None,
+                 tools: Sequence[dict] = ()) -> None:
         self.adapter, self.config, self.think, self.generation = adapter, config, think, generation
+        self.tools: list[dict] = list(tools)
+        self.tool_calls: tuple = ()
         self.listener = listener  # ``dual.listen.Listener`` already holding this context, or None
         self.prefill: dict | None = None  # how the context was prefilled (for the log)
         self.encoded = encoded  # user-turn audio patches shared across turns (see ``render_context``)
@@ -267,6 +270,8 @@ class DualTurn(Articulation):
         else:
             pieces = render_context(self.adapter, self.history, self.config.system_prompt, self._check, self.encoded)
             session = self.adapter.new_session() if hasattr(self.adapter, "new_session") else Session(self.adapter)
+            if hasattr(session, "configure_tools"):
+                session.configure_tools(self.tools, self.history, bool(self.config.system_prompt))
             self._check()
             session.feed(pieces + [TextPiece(tail)])
             self._check()
@@ -277,14 +282,18 @@ class DualTurn(Articulation):
             self.thinker = session
         else:
             self.speaker = session
+            if self.tools and hasattr(self.speaker, "enable_tools"):
+                self.speaker.enable_tools(True)
             self._recommit()
 
     def _choose(self, session: Session, banned: Sequence[int]) -> int:
         """The next token from ``session``'s logits (greedy, or sampled at ``temperature``); not fed.
-        An engine session (``model.remote``) has no logits to mask: its stream's next id, or
+        An engine session (``model.openai_chat``) has no logits to mask: its stream's next id, or
         ``BANNED`` when that id is banned here (the caller treats it as its stream's end)."""
         if hasattr(session, "choose"):
             token = session.choose(self.config.temperature, self._check)
+            if token == self.adapter.special.im_end and getattr(session, "tool_calls", ()):
+                return token
             if token in self.banned_sets.get(id(banned), frozenset(banned)):
                 self.unmasked += 1
                 return BANNED

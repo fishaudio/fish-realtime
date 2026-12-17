@@ -31,6 +31,11 @@ FINAL_NOTE = ("思考已完成。用口语简短回答，" + LANGUAGE + "用一�
               "前面说过的不重复，说错了就明确纠正。")
 LIMIT_NOTE = ("思考被截断了。根据已有思考尽量补完，用口语简短回答，" + LANGUAGE + "用一两句话讲关键理由，最后说出结论，"
               "说完就结束；前面说过的不重复，说错了就明确纠正。")
+MID_NO_TOOL = "思考完成前不要调用工具。"
+FINAL_NOTE_TOOLS = ("思考已完成。如果需要调用工具就按格式发起工具调用，调用前可简短口语告知用户；否则用口语简短回答，"
+                    + LANGUAGE + "前面说过的不重复，说错了就明确纠正。")
+LIMIT_NOTE_TOOLS = ("思考被截断了。如果需要调用工具就按格式发起工具调用，否则根据已有思考尽量补完，用口语简短回答，"
+                    + LANGUAGE + "前面说过的不重复，说错了就明确纠正。")
 # Way A mid-thought notes: appended in place at the end of F's <think> prefix before </think>,
 # keeping the default chat template and 100% prefix-cache hit on audio + F's reasoning.
 MID_RULES = ("只说思考里已经确定的内容，不自行补算；假设就说成假设；不说打算怎么做；推理或计算题的最终结论（是或否、选哪一项、"

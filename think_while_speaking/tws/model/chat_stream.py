@@ -1,0 +1,266 @@
+"""Streamed ``POST /v1/chat/completions`` SSE reader used by ``tws.model.openai_chat``.
+
+Handles:
+- Formulation (``<think>``) streams: both raw inline ``</think>`` (with ``stop=["</think>"]``)
+  and servers running ``--reasoning-parser`` (``delta.reasoning_content`` / ``delta.reasoning``);
+- Articulation (answer) streams: hard-blocks ``<tool_call>`` / ``<function=`` / ``delta.tool_calls``
+  while F is still thinking (``allow_tools=False``), and parses both raw ``<tool_call>`` blocks
+  and structured ``delta.tool_calls`` on final answer turns (``allow_tools=True``) without leaking
+  tool markup into TTS.
+"""
+
+from __future__ import annotations
+
+import asyncio, json, threading, time
+from typing import Callable, Sequence
+
+import aiohttp
+
+from tws.model.chat_format import IM_END_TAG, THINK_CLOSE_TAG, build_chat_payload, hold_suffix
+from tws.model.tools import RawToolParser, ToolCall, finalize_tool_calls
+
+
+class ChatStream:
+    """One streamed ``/v1/chat/completions`` request on ``adapter._loop``."""
+
+    def __init__(self, adapter, ids: list[int], audio: list[str], temperature: float,
+                 max_new_tokens: int | None = None, tools: Sequence[dict] = (), server_parses: bool = False,
+                 turn_meta: dict[int, dict] | None = None, allow_tools: bool = False,
+                 raw_parser: RawToolParser | None = None) -> None:
+        self.adapter = adapter
+        self.ids: list[int] = []
+        self.tool_calls: tuple[ToolCall, ...] = ()
+        self.finished = self._backend_done = self.length_cut = self.aborted = False
+        self.ended_at: float | None = None
+        self.error: str | None = None
+        self._buf, self._saw_reasoning, self._closed_think = "", False, False
+        self.cond, self._done_ev = threading.Condition(), threading.Event()
+        self._task: asyncio.Task | None = None
+        payload, self._is_think = build_chat_payload(
+            adapter, ids, audio, temperature, max_new_tokens or adapter.max_new_tokens,
+            tools=tools, server_parses=server_parses, turn_meta=turn_meta)
+        self._allow_tools = bool(allow_tools and tools and not self._is_think)
+        self._block_tools = bool(tools and not allow_tools and not self._is_think)
+        self._raw_tools = raw_parser if raw_parser is not None else (
+            RawToolParser(tools) if (self._allow_tools or self._block_tools) else None)
+        self._delta_calls: dict[int, list[str]] = {}
+        adapter.streams_started += 1
+        if not adapter._register_stream(self, self._start(payload)):
+            self._mark_finished(error="adapter closed")
+
+    def _mark_finished(self, error: str | None = None) -> None:
+        with self.cond:
+            if error and self.error is None and not self.aborted:
+                self.error = error
+            if not self.finished:
+                self.finished, self.ended_at = True, time.monotonic()
+            self.cond.notify_all()
+        self.adapter._unregister_stream(self)
+        self._done_ev.set()
+
+    async def _start(self, payload: dict) -> None:
+        if self.aborted or self.adapter._closed:
+            self._backend_done = True
+            self._mark_finished(error=None if self.aborted else "adapter closed")
+            return
+        self._task = asyncio.create_task(self._read(payload))
+        self._task.add_done_callback(self._on_task_done)
+
+    def _on_task_done(self, task: asyncio.Task) -> None:
+        err = None
+        if task.cancelled():
+            if not self.aborted:
+                err = "adapter closed"
+        else:
+            exc = task.exception()
+            if exc is not None and not self.aborted:
+                err = f"{type(exc).__name__}: {exc}"
+        self._mark_finished(error=err)
+
+    def _emit_ids(self, new_ids: list[int], length_cut: bool = False) -> None:
+        with self.cond:
+            if new_ids:
+                self.ids += new_ids
+            if length_cut:
+                self.length_cut = True
+            self.cond.notify_all()
+
+    async def _read(self, payload: dict) -> None:
+        try:
+            if self.aborted:
+                return
+            http = await self.adapter._ensure_http()
+            timeout = aiohttp.ClientTimeout(total=None, sock_connect=10.0, sock_read=self.adapter.timeout)
+            async with http.post(self.adapter.chat_url, json=payload, headers=self.adapter.headers,
+                                 timeout=timeout) as r:
+                if r.status != 200:
+                    self._backend_done = True
+                    raise RuntimeError(f"HTTP {r.status}: {(await r.text())[:300]}")
+                buf = b""
+                async for chunk in r.content.iter_any():
+                    if self.aborted or self._backend_done:
+                        break
+                    buf += chunk
+                    while b"\n" in buf:
+                        raw_line, buf = buf.split(b"\n", 1)
+                        self._handle_line(raw_line.rstrip(b"\r"))
+                        if self.aborted or self._backend_done:
+                            break
+                    if self.aborted or self._backend_done:
+                        break
+                if buf and not self.aborted and not self._backend_done:
+                    self._handle_line(buf.rstrip(b"\r"))
+                if not self.aborted and not self._backend_done:
+                    raise RuntimeError("chat stream ended before terminal frame")
+        except asyncio.CancelledError:
+            if not self.aborted:
+                self._mark_finished(error="adapter closed")
+            raise
+        except Exception as e:
+            if not self.aborted:
+                self._mark_finished(error=f"{type(e).__name__}: {e}")
+        finally:
+            self._mark_finished()
+
+    def _handle_line(self, line: bytes) -> None:
+        if not line.startswith(b"data:"):
+            return
+        data_bytes = line[5:].strip()
+        if not data_bytes:
+            return
+        if data_bytes == b"[DONE]":
+            self._flush_tail(finish_reason="stop", stop_reason=None)
+            self._backend_done = True
+            return
+        d = json.loads(data_bytes)
+        if d.get("error"):
+            self._backend_done = True
+            raise RuntimeError(str(d["error"])[:500])
+        for choice in d.get("choices") or ():
+            delta = choice.get("delta") or {}
+            self._push_delta(delta)
+            if self._backend_done:
+                return
+            fr = choice.get("finish_reason")
+            if fr:
+                if fr == "abort":
+                    self._backend_done = True
+                    raise RuntimeError(f"backend aborted generation: {choice.get('stop_reason') or d}")
+                self._flush_tail(finish_reason=fr, stop_reason=choice.get("stop_reason"))
+                self._backend_done = True
+                return
+
+    def _push_delta(self, delta: dict) -> None:
+        sp = self.adapter.special
+        reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
+        content = delta.get("content") or ""
+        if self._is_think:
+            if reasoning:
+                self._saw_reasoning = True
+                self._emit_ids(self.adapter.tokenize(reasoning))
+            if content:
+                if self._saw_reasoning:
+                    self._closed_think = self._backend_done = True
+                    self._emit_ids([sp.think_close])
+                    return
+                self._buf += content
+                if THINK_CLOSE_TAG in self._buf:
+                    before, _, _ = self._buf.partition(THINK_CLOSE_TAG)
+                    self._buf = ""
+                    self._closed_think = self._backend_done = True
+                    self._emit_ids(self.adapter.tokenize(before) + [sp.think_close])
+                    return
+                if IM_END_TAG in self._buf:
+                    before, _, _ = self._buf.partition(IM_END_TAG)
+                    self._buf = ""
+                    self._backend_done = True
+                    self._emit_ids(self.adapter.tokenize(before) + [sp.im_end])
+                    return
+                safe, self._buf = hold_suffix(self._buf, (THINK_CLOSE_TAG, IM_END_TAG))
+                if safe:
+                    self._emit_ids(self.adapter.tokenize(safe))
+            return
+        if delta.get("tool_calls"):
+            if self._block_tools:
+                self._backend_done = True
+                return
+            if self._allow_tools:
+                for part in delta["tool_calls"]:
+                    slot = self._delta_calls.setdefault(part.get("index", 0), ["", "", ""])
+                    fn = part.get("function") or {}
+                    slot[0] = part.get("id") or slot[0]
+                    slot[1] = fn.get("name") or slot[1]
+                    slot[2] += fn.get("arguments") or ""
+        if content:
+            self._buf += content
+            if IM_END_TAG in self._buf:
+                before, _, _ = self._buf.partition(IM_END_TAG)
+                self._buf = ""
+                if before:
+                    self._emit_answer(before)
+                self._finish_answer_tools()
+                self._backend_done = True
+                return
+            safe, self._buf = hold_suffix(self._buf, (IM_END_TAG,))
+            if safe:
+                self._emit_answer(safe)
+
+    def _emit_answer(self, text: str) -> None:
+        if self._raw_tools is None:
+            self._emit_ids(self.adapter.tokenize(text))
+            return
+        words, _ = self._raw_tools.push(text)
+        if words:
+            self._emit_ids(self.adapter.tokenize(words))
+        if self._raw_tools.calling and self._block_tools:
+            self._backend_done = True
+
+    def _finish_answer_tools(self) -> None:
+        if self._raw_tools is not None and not self._raw_tools.calling and self._raw_tools.text:
+            self._emit_ids(self.adapter.tokenize(self._raw_tools.rest()))
+            self._raw_tools.text = ""
+        if self._allow_tools and not self.tool_calls:
+            self.tool_calls = finalize_tool_calls(self._delta_calls, self._raw_tools)
+
+    def _flush_tail(self, finish_reason: str | None, stop_reason) -> None:
+        sp = self.adapter.special
+        tail, self._buf = self._buf, ""
+        if self._is_think:
+            out = self.adapter.tokenize(tail) if tail else []
+            if not self._closed_think and (stop_reason == THINK_CLOSE_TAG or (
+                    self._saw_reasoning and finish_reason == "stop")):
+                out.append(sp.think_close)
+                self._closed_think = True
+            self._emit_ids(out, length_cut=(finish_reason == "length"))
+            return
+        if tail:
+            self._emit_answer(tail)
+        self._finish_answer_tools()
+        self._emit_ids([], length_cut=(finish_reason == "length"))
+
+    def get(self, i: int, check: Callable[[], None]) -> int | None:
+        with self.cond:
+            while len(self.ids) <= i and not self.finished:
+                self.cond.wait(0.005)
+                check()
+            if self.error:
+                raise RuntimeError(f"chat stream failed: {self.error}")
+            return self.ids[i] if i < len(self.ids) else None
+
+    def abort(self, join_timeout: float = 0.0) -> None:
+        need_async = False
+        with self.cond:
+            if not self.aborted:
+                self.aborted = True
+                need_async = not self.finished
+                self.cond.notify_all()
+        if need_async and not self.adapter._schedule(self._abort_async()):
+            self._mark_finished()
+        if join_timeout > 0:
+            self._done_ev.wait(timeout=join_timeout)
+
+    async def _abort_async(self) -> None:
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+        else:
+            self._mark_finished()

@@ -50,8 +50,8 @@ from typing import Callable, Sequence
 
 from tws.dual.answer import AnswerText
 from tws.dual.correct import Correction
-from tws.dual.pace import (CHECK_SAID, CHECKS, FINAL_NOTE, LIMIT_NOTE, MID_FIRST, MID_NEXT, OPEN_NOTE,
-                           SPOKEN_STYLE)
+from tws.dual.pace import (CHECK_SAID, CHECKS, FINAL_NOTE, FINAL_NOTE_TOOLS, LIMIT_NOTE, LIMIT_NOTE_TOOLS,
+                           MID_FIRST, MID_NEXT, MID_NO_TOOL, OPEN_NOTE, SPOKEN_STYLE)
 from tws.policy.config import FINAL_CONTINUATIONS, FinalContinuationRequest
 from tws.runtime.session import Session, SessionSnapshot
 
@@ -183,7 +183,7 @@ class Articulation(Correction):
             thought = len(self.think_ids)
             reason = self.pace.reason(thought) or "unpaced"  # a caller that did not ask can_speak
             new = self.pace.consume(thought)
-            note = MID_NEXT if self._said() else MID_FIRST
+            note = (MID_NEXT if self._said() else MID_FIRST) + (MID_NO_TOOL if self.tools else "")
             session = self._fork(self._close_ids(note) + self.answer.context_ids())
             staged = self.config.content_gate
             call = self._call("think", reason, session, self._detok(session), self._least(), pol.max_segment_tokens,
@@ -265,8 +265,13 @@ class Articulation(Correction):
             self.hook_ids = ids[:budget]
             self.hook_limited = len(ids) > budget
             return
-        note = FINAL_NOTE if self.closed_by == "model" else LIMIT_NOTE
+        if self.tools:
+            note = FINAL_NOTE_TOOLS if self.closed_by == "model" else LIMIT_NOTE_TOOLS
+        else:
+            note = FINAL_NOTE if self.closed_by == "model" else LIMIT_NOTE
         self.speaker = self._fork(self._close_ids(note) + self.vocab.safe_ids(self.committed))  # F's own answer turn
+        if self.tools and hasattr(self.speaker, "enable_tools"):
+            self.speaker.enable_tools(True)
         self._recommit()
         if self.config.correct_said:
             self._check_said()
@@ -338,7 +343,12 @@ class Articulation(Correction):
             pol = self.config.policy
             if call.session is not None:
                 self.continuation_tokens += len(call.ids) + int(call.ended)
-                if call.ended and self.correction is not None and self._correction_ids():
+                calls = tuple(getattr(call.session, "tool_calls", ())) if call.ended else ()
+                if calls:
+                    self.tool_calls = calls
+                    self.ended_by = "turn_end"
+                    self._skip_correction()
+                elif call.ended and self.correction is not None and self._correction_ids():
                     self.correction["how"] = self.correction["how"] or "forced_eos"  # it comes first, after a dash
                 elif call.ended:
                     self.ended_by = "turn_end"

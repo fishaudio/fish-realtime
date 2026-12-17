@@ -90,6 +90,7 @@ class _Start:
     history: list[Turn]
     think: bool
     config: DualConfig | None = None  # the session's config when the turn started (``None``: the engine's)
+    tools: tuple[dict, ...] = ()
     sent: float = field(default_factory=time.perf_counter)
 
 
@@ -141,9 +142,10 @@ class DualEngine:
 
     # ------------------------------------------------------------------ control (any thread)
 
-    def start(self, generation: int, history: Sequence[Turn], think: bool, config: DualConfig | None = None) -> None:
+    def start(self, generation: int, history: Sequence[Turn], think: bool,
+              config: DualConfig | None = None, tools: Sequence[dict] = ()) -> None:
         self.starts_sent += 1
-        self.commands.put(_Start(generation, list(history), think, config))
+        self.commands.put(_Start(generation, list(history), think, config, tuple(tools)))
 
     def listen(self, key: int, history: Sequence[Turn], chunks: Sequence[UserChunk]) -> None:
         """Start prefilling the user turn that will become generation ``key``."""
@@ -241,8 +243,7 @@ class DualEngine:
         try:
             turn = DualTurn(self.adapter, start.config or self.config, start.history, start.think, g,
                             stop=lambda: g in self.cancelled or self.closing, generator=self.generator,
-                            listener=listener,
-                            encoded=self.encoded)
+                            listener=listener, encoded=self.encoded, tools=start.tools)
         except Exception:
             self.sink.model_finished(g, "failed", traceback.format_exc())
             return
@@ -289,7 +290,10 @@ class DualEngine:
                 self._log_call(turn)
                 self._drain_engine_think(turn)
             elif turn.done:
+                calls = tuple(turn.tool_calls)
                 self._retire("done")
+                if calls and hasattr(self.sink, "on_tool_calls"):
+                    self.sink.on_tool_calls(g, calls)
                 self.sink.model_finished(g, "done")
             elif turn.can_speak() and (buffered <= self.tau() or not turn.spoken()) and not full \
                     and not self._held(turn):
