@@ -418,7 +418,7 @@ def real_service(args) -> tuple[VoiceService, list]:
             adapter = chat_mod.OpenAIChatAdapter.connect(
                 args.thinker_url, args.thinker_model, api_key=os.environ.get(args.thinker_key_env, ""),
                 tokenizer=args.tokenizer, max_new_tokens=max(8192, args.max_think + 1),
-            )
+                server_parses=getattr(args, "server_parses", False))
             closables.append(adapter)
             config = cfg_mod.load_dual(max_think_tokens=args.max_think,
                                        system_prompt=getattr(args, "instructions", ""), **cfg_mod.ENGINE)
@@ -476,10 +476,11 @@ def main() -> None:
                      ("--thinker-model", {"default": os.environ.get("TWS_MODEL", DEFAULT_THINKER_MODEL)}),
                      ("--thinker-key-env", {"default": "THINKER_API_KEY"}), ("--tokenizer", {"default": ""}),
                      ("--instructions", {"default": INSTRUCTIONS}), ("--mock", {"action": "store_true"}),
+                     ("--server-parses", {"action": "store_true"}), ("--stt", {"action": "store_true"}),
                      ("--turn-taking", {"choices": ["atd", "vad"], "default": "atd"}),
                      ("--atd-url", {"default": os.environ.get("ATD_URL", DEFAULT_ATD_URL)}),
                      ("--max-think", {"type": int, "default": 8192}), ("--tts-key-env", {"default": "FISH_API_KEY"}),
-                     ("--tts", {"choices": ["server", "fish"], "default": "server"}), ("--stt", {"action": "store_true"}),
+                     ("--tts", {"choices": ["server", "fish"], "default": "server"}),
                      ("--no-record", {"dest": "record", "action": "store_false"}), ("--out-root", {"default": OUT_ROOT}),
                      ("--host", {"default": "127.0.0.1"}), ("--port", {"type": int, "default": 8765})]:
         p.add_argument(flag, **kw)
@@ -490,8 +491,7 @@ def main() -> None:
     try:
         asyncio.run(serve_forever(service, args.host, args.port))
     finally:
-        for obj in reversed(closables):
-            getattr(obj, "close", lambda: None)()
+        for obj in reversed(closables): getattr(obj, "close", lambda: None)()
 
 
 if __name__ == "__main__":

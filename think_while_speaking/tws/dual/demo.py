@@ -122,6 +122,7 @@ def main() -> None:
                         help="Model name on the OpenAI-compatible server")
     parser.add_argument("--thinker-key-env", default="THINKER_API_KEY", help="Env var holding optional thinker API key")
     parser.add_argument("--tokenizer", default="", help="Optional HF repo/dir for exact token pacing ('none' = byte fallback)")
+    parser.add_argument("--server-parses", action="store_true", help="Server enables --reasoning-parser / --tool-call-parser")
     parser.add_argument("--mock", action="store_true", help="run locally on CPU with MockAdapter and silent audio")
     parser.add_argument("--wav", default="", help="Path to user question audio file (optional with --mock)")
     parser.add_argument("--barge-wav", default="", help="Optional barge-in audio file replayed mid-answer")
@@ -160,6 +161,7 @@ def main() -> None:
             adapter = OpenAIChatAdapter.connect(
                 args.thinker_url, args.thinker_model, api_key=os.environ.get(args.thinker_key_env, ""),
                 tokenizer=args.tokenizer, max_new_tokens=max(8192, args.max_think + 1),
+                server_parses=args.server_parses,
             )
             closables.append(adapter)
             config = load_dual(max_think_tokens=args.max_think, **ENGINE)
