@@ -153,7 +153,7 @@ def check_failed_draft() -> dict:
               (lambda: True, TurnEnd)]
     live = LiveSession(SlowThinker(), config(), FailingFirst(clock, seed=1), clock, WhenTurnTaking(script))
     holder.append(live)
-    live.run(FileMic([Clip(noise(3.0), at=0.32)], tail_seconds=1.0))
+    live.run(FileMic([Clip(noise(6.0), at=0.32)], tail_seconds=1.0))
     assert live.status == {1: "failed", 2: "done"}, live.status
     assert of(live, "draft_withdrawn", 1)[0]["status"] == "failed", of(live, "draft_withdrawn")
     roles = [t.role for t in live.history]
@@ -174,7 +174,7 @@ def check_empty_draft() -> dict:
         script = [(lambda: True, EagerEnd), (done, then[0])] + [(lambda: True, e) for e in then[1:]]
         live = session(WhenTurnTaking(script), **cfg)
         holder.append(live)
-        live.run(FileMic([Clip(noise(3.0), at=0.32)], tail_seconds=1.0))
+        live.run(FileMic([Clip(noise(6.0), at=0.32)], tail_seconds=1.0))
         roles = [t.role for t in live.history]
         assert roles == ["user", "assistant"] and live.active is None and live.draft is None, live.history
         if name == "resumed":

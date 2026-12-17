@@ -51,9 +51,13 @@ class OpenAIChatSession:
         self.turn_meta: dict[int, dict] = dict(turn_meta or {})
         self.allow_tools = False
         self.tool_calls: tuple[ToolCall, ...] = ()
-        self.tool_blocked = False
+        self._tool_blocked = False
         self.stream: ChatStream | None = None
         self.base = 0
+
+    @property
+    def tool_blocked(self) -> bool:
+        return self._tool_blocked or bool(self.stream is not None and self.stream.tool_blocked)
 
     def configure_tools(self, tools: Sequence[dict], history, has_system: bool) -> None:
         self.tools = list(tools)
@@ -118,7 +122,7 @@ class OpenAIChatSession:
             if token is not None or not self.stream.length_cut:
                 if token is None:
                     self.tool_calls = self.stream.tool_calls
-                    self.tool_blocked = self.stream.tool_blocked
+                    self._tool_blocked = self.stream.tool_blocked
                     return self.adapter.special.im_end
                 return token
             raw = self.stream._raw_tools
@@ -180,7 +184,7 @@ class OpenAIChatSession:
 
     def restore(self, snap: "OpenAIChatSession") -> None:
         self._invalidate()
-        self.ids, self.audio, self.tool_calls, self.tool_blocked = list(snap.ids), list(snap.audio), (), False
+        self.ids, self.audio, self.tool_calls, self._tool_blocked = list(snap.ids), list(snap.audio), (), False
 
 
 class OpenAIChatAdapter(ModelAdapter):
