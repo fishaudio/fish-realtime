@@ -24,7 +24,7 @@ from tws.dual.config import DualConfig
 
 # Kept short: every A call prefills it after F's cached thinking prefix.
 SPOKEN_FORM = "不用 Markdown 和列表，公式说成能念的话。"
-SPOKEN_STYLE = "回答会被朗读：用口语，" + SPOKEN_FORM
+SPOKEN_STYLE = "正在实时语音通话（回答会被朗读，不提打字或表情）：用自然口语，" + SPOKEN_FORM
 OPEN_NOTE = "思考刚开始。先用一句话自然地回应，比如复述问题要点，不给结论或数字，说完就结束。"
 LANGUAGE = "用户明确要求了回答语言就用那种语言，否则用用户这次提问时说的语言，不以录音素材的语言为准。"
 FINAL_NOTE = ("思考已完成。用口语简短回答，" + LANGUAGE + "用一两句话讲关键理由，最后说出结论，说完就结束；"
