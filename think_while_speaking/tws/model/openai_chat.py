@@ -67,10 +67,12 @@ class OpenAIChatSession:
     def enable_tools(self, allow: bool = True) -> None:
         self.allow_tools = bool(allow)
 
-    def _new_stream(self, temperature: float, max_new_tokens: int | None = None) -> ChatStream:
-        return ChatStream(self.adapter, list(self.ids), list(self.audio), temperature,
+    def _new_stream(self, temperature: float, max_new_tokens: int | None = None,
+                    extra_ids: Sequence[int] = (), raw_parser=None) -> ChatStream:
+        ids = list(self.ids) + list(extra_ids) if extra_ids else list(self.ids)
+        return ChatStream(self.adapter, ids, list(self.audio), temperature,
                           max_new_tokens=max_new_tokens, tools=self.tools, server_parses=self.server_parses,
-                          turn_meta=self.turn_meta, allow_tools=self.allow_tools)
+                          turn_meta=self.turn_meta, allow_tools=self.allow_tools, raw_parser=raw_parser)
 
     @property
     def length(self) -> int: return len(self.ids)
@@ -107,6 +109,7 @@ class OpenAIChatSession:
     def token_ids(self) -> list[int]: return list(self.ids)
 
     def choose(self, temperature: float, check: Callable[[], None] = lambda: None) -> int:
+        raw_len = 0
         while True:
             if self.stream is None:
                 self.stream, self.base = self._new_stream(temperature), len(self.ids)
@@ -116,6 +119,17 @@ class OpenAIChatSession:
                     self.tool_calls = self.stream.tool_calls
                     return self.adapter.special.im_end
                 return token
+            raw = self.stream._raw_tools
+            if raw is not None and raw.calling:
+                if len(raw.text) <= raw_len and not self.stream.ids:
+                    raise RuntimeError("chat stream ended at its length cap without tool progress")
+                raw_len = len(raw.text)
+                self.stream, self.base = self._new_stream(
+                    temperature, extra_ids=self.adapter.tokenize(raw.text), raw_parser=raw), len(self.ids)
+                check()
+                continue
+            if self.stream._delta_calls:
+                raise RuntimeError("structured tool_calls truncated by max_tokens")
             if not self.stream.ids:
                 raise RuntimeError("chat stream ended at its length cap without a token")
             self.stream = None

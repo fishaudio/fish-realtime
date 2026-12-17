@@ -25,7 +25,8 @@ class ChatStream:
 
     def __init__(self, adapter, ids: list[int], audio: list[str], temperature: float,
                  max_new_tokens: int | None = None, tools: Sequence[dict] = (), server_parses: bool = False,
-                 turn_meta: dict[int, dict] | None = None, allow_tools: bool = False) -> None:
+                 turn_meta: dict[int, dict] | None = None, allow_tools: bool = False,
+                 raw_parser: RawToolParser | None = None) -> None:
         self.adapter = adapter
         self.ids: list[int] = []
         self.tool_calls: tuple[ToolCall, ...] = ()
@@ -40,7 +41,8 @@ class ChatStream:
             tools=tools, server_parses=server_parses, turn_meta=turn_meta)
         self._allow_tools = bool(allow_tools and tools and not self._is_think)
         self._block_tools = bool(tools and not allow_tools and not self._is_think)
-        self._raw_tools = RawToolParser(tools) if (self._allow_tools or self._block_tools) else None
+        self._raw_tools = raw_parser if raw_parser is not None else (
+            RawToolParser(tools) if (self._allow_tools or self._block_tools) else None)
         self._delta_calls: dict[int, list[str]] = {}
         adapter.streams_started += 1
         if not adapter._register_stream(self, self._start(payload)):

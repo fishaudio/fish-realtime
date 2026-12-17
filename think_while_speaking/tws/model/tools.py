@@ -47,8 +47,8 @@ def format_tool_calls_openai(calls: Sequence[ToolCall]) -> list[dict]:
 
 
 def _coerce_value(text: str, schema: dict):
-    kinds = {s.get("type") for s in [schema, *schema.get("anyOf", []), *schema.get("oneOf", [])]}
-    kinds = {k for kind in kinds for k in (kind if isinstance(kind, list) else [kind])} - {None}
+    raw = [s.get("type") for s in [schema, *schema.get("anyOf", []), *schema.get("oneOf", [])] if isinstance(s, dict)]
+    kinds = {k for kind in raw for k in (kind if isinstance(kind, list) else [kind]) if isinstance(k, str)}
     kind, value = BOOL_NULL.get(text.lower(), (None, None))
     if kind in kinds:
         return value

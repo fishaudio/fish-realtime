@@ -169,8 +169,11 @@ class RealtimeSession(RealtimeProto):
         elif kind == "response.create":
             # A turn resumes automatically once tool outputs arrive; ignore a client's redundant response.create.
             late, self.tool_output_at = time.monotonic() - self.tool_output_at < 5.0, -1e9
-            if not late and self.reply is None and self.draft is None and self.turn_ms is None:
-                await self._commit(self._begin(None))
+            if not late and self.draft is None and self.turn_ms is None:
+                if self.reply is not None and self.reply.generated and self.on_air is None:
+                    await self._settle_finished_reply()
+                if self.reply is None:
+                    await self._commit(self._begin(None))
         elif kind == "response.cancel":
             await self._stop("client_cancelled")
 
@@ -211,6 +214,10 @@ class RealtimeSession(RealtimeProto):
         elif item.get("type") == "message":
             text = " ".join(c.get("text") or c.get("transcript") or "" for c in item.get("content") or []).strip()
             if text and item.get("role") in ("user", "assistant", "system"):
+                if item["role"] == "user":
+                    if self.reply is not None and self.reply.generated and self.on_air is None:
+                        await self._settle_finished_reply()
+                    self.tool_output_at = -1e9
                 self.history.append(Turn(item["role"], text=text))
 
     # ── Turn taking ──
@@ -229,7 +236,7 @@ class RealtimeSession(RealtimeProto):
         for ev in tick.get("events") or ():
             kind = ev["type"]
             if kind == "turn_start":
-                self.turn_ms, self.user_item = int(ev.get("start_ms", 0)), new_id("item")
+                self.turn_ms, self.user_item, self.tool_output_at = int(ev.get("start_ms", 0)), new_id("item"), -1e9
                 await self._drop_draft()
                 await self._stop("turn_detected")
                 await self.send("input_audio_buffer.speech_started", audio_start_ms=int(self.now * 1000),
@@ -312,6 +319,19 @@ class RealtimeSession(RealtimeProto):
             clip.abort()
         if r.task is not None and not r.task.done() and r.task is not asyncio.current_task():
             r.task.cancel()
+
+    async def _settle_finished_reply(self) -> None:
+        """Finalize a reply whose ``response.done`` already went out so a new client turn stays ordered."""
+        reply, self.reply = self.reply, None
+        if reply is None:
+            return
+        self._cancel_reply(reply)
+        full_text = join_parts([s.text for s in reply.words])
+        if full_text:
+            self.history.append(Turn("assistant", text=full_text))
+        await self._sync_playing()
+        if reply.task is not None and reply.task is not asyncio.current_task():
+            await asyncio.wait({reply.task}, timeout=1.0)
 
     async def _stop(self, reason: str, status: str = "cancelled") -> None:
         reply, self.reply = self.reply, None

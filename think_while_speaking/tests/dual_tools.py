@@ -37,7 +37,7 @@ TOOLS_RT = [{
     "type": "function", "name": "lookup_order", "description": "Look up an order by id",
     "parameters": {
         "type": "object",
-        "properties": {"order_id": {"type": "integer"}, "urgent": {"type": "boolean"}, "note": {"type": "string"}},
+        "properties": {"order_id": {"type": ["integer", "null"]}, "urgent": {"type": "boolean"}, "note": {"type": "string"}},
     },
 }]
 TOOLS_CHAT = normalize_openai_tools(TOOLS_RT)
@@ -162,7 +162,45 @@ def check_parser_and_payload() -> dict:
         assert "tool_choice" not in payload_sp
     finally:
         ad.close()
-    return {"parser_and_payload": "ok"}
+    def check_length_cut_raw_tool() -> dict:
+        """Tool-only raw <tool_call> cut by max_tokens continues cleanly across two HTTP requests."""
+        full = "<tool_call>\n<function=lookup_order>\n<parameter=order_id>42</parameter>\n</function>\n</tool_call>"
+        reqs: list[dict] = []
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                reqs.append(body)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                last = body["messages"][-1]["content"]
+                prefix = last.split("</think>\n\n", 1)[-1]
+                assert full.startswith(prefix), (prefix, full)
+                rest = full[len(prefix):]
+                cut = len(rest) > 40
+                part = rest[:40] if cut else rest
+                self.wfile.write(b"data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": part},
+                                 "finish_reason": "length" if cut else "stop"}]}).encode() + b"\n\n")
+                self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
+
+        s = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        ad = OpenAIChatAdapter(f"http://127.0.0.1:{s.server_address[1]}/v1", text=ScriptedThinker())
+        try:
+            sess = ad.new_session()
+            sess.configure_tools(TOOLS_CHAT, [Turn("user", text="hi")], has_system=False)
+            sess.enable_tools(True)
+            sess.feed_text("<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n")
+            tok = sess.choose(0.0)
+            assert tok == ad.special.im_end and len(reqs) >= 2 and len(sess.tool_calls) == 1, (tok, len(reqs), sess.tool_calls)
+            assert json.loads(sess.tool_calls[0].arguments) == {"order_id": 42}
+            return {"length_cut_raw_tool_reqs": len(reqs)}
+        finally:
+            ad.close(); s.shutdown(); s.server_close()
+
+    return {"parser_and_payload": "ok", **check_length_cut_raw_tool()}
 
 
 def check_mid_block_and_final_tools(server_parses: bool = False) -> dict:
@@ -241,6 +279,17 @@ async def scenario_realtime_multi_step_and_barge() -> dict:
             assert any(any(m.get("role") == "tool" and m.get("tool_call_id") == fn_ev["call_id"]
                            for m in r["messages"]) for r in srv.requests), srv.requests
             assert not any(e["type"] == "error" for e in events), [e for e in events if e["type"] == "error"]
+
+            # Fresh user message + legitimate response.create within 5s of tool_output must NOT be suppressed
+            await ws.send_json({"type": "conversation.item.create", "item": {
+                "type": "message", "role": "user", "content": [{"type": "input_text", "text": "Thanks, check again"}],
+            }})
+            await ws.send_json({"type": "response.create"})
+            for _ in range(60):
+                await _pump_audio(ws, 1, pause=0.02)
+                if sum(e["type"] == "response.function_call_arguments.done" for e in events) >= 2:
+                    break
+            assert sum(e["type"] == "response.function_call_arguments.done" for e in events) >= 2, events[-10:]
 
             await ws.close()
             await asyncio.wait_for(closed.wait(), 5)
