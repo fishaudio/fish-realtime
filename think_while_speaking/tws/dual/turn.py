@@ -69,7 +69,7 @@ import torch
 from tws.dual.answer import AnswerText, vocab_of
 from tws.dual.boundary import SEGMENT_PUNCT, completes_boundary
 from tws.dual.config import DualConfig
-from tws.dual.pace import OPEN_NOTE, OPEN_THINK_GUARD, SPOKEN_STYLE, Pace
+from tws.dual.pace import Pace, detect_lang, prompt_note
 from tws.dual.speak import BANNED, CLOSE_THINK, Articulation, Call, close_session, fork
 from tws.model.adapter import AudioPiece, ModelAdapter, Piece, TextPiece
 from tws.model.template import THINK_OPEN
@@ -157,7 +157,7 @@ class DualTurn(Articulation):
     def __init__(self, adapter: ModelAdapter, config: DualConfig, history: Sequence[Turn], think: bool,
                  generation: int = 0, stop: Callable[[], bool] = lambda: False,
                  generator: torch.Generator | None = None, listener=None, encoded: dict | None = None,
-                 tools: Sequence[dict] = ()) -> None:
+                 tools: Sequence[dict] = (), language: str | None = None) -> None:
         self.adapter, self.config, self.think, self.generation = adapter, config, think, generation
         self.tools: list[dict] = list(tools)
         self.tool_calls: tuple = ()
@@ -193,7 +193,7 @@ class DualTurn(Articulation):
         self.rest_started = False  # the final continuation (or the no-think answer) has begun
         self.final_rescued = False  # one-shot rescue after opener-only empty final EOS
         self.rescue_next = False  # next final call is the one-shot rescue continuation
-        self.language: str | None = None  # the user's language for A's requests (``speak._language``)
+        self.language: str | None = language  # optional explicit prompt language ("zh" / "en"); auto-detected if None
         self.correction: dict | None = None  # a correction waiting to be spoken (``correct``)
         self.said_check: dict | None = None  # what the check found and did (``correct``)
         self.commit_snap = None
@@ -259,17 +259,24 @@ class DualTurn(Articulation):
         session.feed_ids(ids)
         self._check()
 
+    def _prompt_lang(self) -> str:
+        user_txt = next((t.text for t in reversed(self.history) if t.role == "user" and t.text), "")
+        return detect_lang(self.language, user_txt, self.thought() if self.think_ids else "")
+
     def _opener_session(self) -> Session:
         """MPS v2 opener session: base history (shared audio + KV prefix cache) + trailing user
         ``OPEN_NOTE`` + closed ``<think>`` guard (``OPEN_THINK_GUARD`` + ``SPOKEN_STYLE``)."""
+        lang = self._prompt_lang()
         pieces = render_turns(self.adapter, self.history, self.config.system_prompt, self._check, self.encoded)
-        tail = (self.adapter.tokenize(USER_OPEN) + self.vocab.safe_ids(OPEN_NOTE)
+        tail = (self.adapter.tokenize(USER_OPEN) + self.vocab.safe_ids(prompt_note("OPEN_NOTE", lang))
                 + self.adapter.tokenize("<|im_end|>\n" + ASSISTANT_OPEN + THINK_OPEN)
-                + self.vocab.safe_ids(OPEN_THINK_GUARD + "\n" + SPOKEN_STYLE)
+                + self.vocab.safe_ids(prompt_note("OPEN_THINK_GUARD", lang) + "\n" + prompt_note("SPOKEN_STYLE", lang))
                 + self.adapter.tokenize(CLOSE_THINK))
         session = self.adapter.new_session() if hasattr(self.adapter, "new_session") else Session(self.adapter)
         if hasattr(session, "configure_tools"):
             session.configure_tools(self.tools, self.history, bool(self.config.system_prompt))
+        if hasattr(session, "configure_sampling"):
+            session.configure_sampling(top_p=self.config.top_p, seed=self.config.seed)
         self._check()
         session.feed(pieces + [TextPiece(tail)])
         self._check()
@@ -282,7 +289,10 @@ class DualTurn(Articulation):
             return
         start, listened = time.perf_counter(), self.listener is not None
         backlog = len(self.listener.pending) if listened else 0
-        tail = self.adapter.tokenize(THINK_OPEN if self.think else THINK_OPEN + SPOKEN_STYLE + CLOSE_THINK)
+        lang = self._prompt_lang()
+        tail = self.adapter.tokenize(
+            THINK_OPEN if self.think else THINK_OPEN + prompt_note("SPOKEN_STYLE", lang) + CLOSE_THINK
+        )
         self._check()
         if listened:  # history and user audio are already in its cache
             session = self.listener.finish(self.history[-1], self._check, tail)
@@ -291,6 +301,8 @@ class DualTurn(Articulation):
             session = self.adapter.new_session() if hasattr(self.adapter, "new_session") else Session(self.adapter)
             if hasattr(session, "configure_tools"):
                 session.configure_tools(self.tools, self.history, bool(self.config.system_prompt))
+            if hasattr(session, "configure_sampling"):
+                session.configure_sampling(top_p=self.config.top_p, seed=self.config.seed)
             self._check()
             session.feed(pieces + [TextPiece(tail)])
             self._check()
@@ -305,12 +317,13 @@ class DualTurn(Articulation):
                 self.speaker.enable_tools(True)
             self._recommit()
 
-    def _choose(self, session: Session, banned: Sequence[int]) -> int:
+    def _choose(self, session: Session, banned: Sequence[int], temperature: float | None = None) -> int:
         """The next token from ``session``'s logits (greedy, or sampled at ``temperature``); not fed.
         An engine session (``model.openai_chat``) has no logits to mask: its stream's next id, or
         ``BANNED`` when that id is banned here (the caller treats it as its stream's end)."""
+        t = self.config.temperature if temperature is None else temperature
         if hasattr(session, "choose"):
-            token = session.choose(self.config.temperature, self._check)
+            token = session.choose(t, self._check)
             if token == self.adapter.special.im_end and getattr(session, "tool_calls", ()):
                 return token
             if token in self.banned_sets.get(id(banned), frozenset(banned)):
@@ -320,7 +333,6 @@ class DualTurn(Articulation):
         logits = session.logits.float().clone()
         if banned:
             logits[sorted(set(banned))] = float("-inf")
-        t = self.config.temperature
         return int(torch.multinomial(torch.softmax(logits / t, dim=-1), 1, generator=self.generator)) if t > 0 \
             else int(logits.argmax())
 
@@ -328,7 +340,7 @@ class DualTurn(Articulation):
         """F's next token (not fed yet); None when F stops, with ``closed_by`` set: "model" when it
         decodes ``</think>`` (never fed), "unmasked" when an engine stream produced a banned id
         (the answer then ends like a cut-off thinking: ``limit_final``)."""
-        token = self._choose(self.thinker, self.think_banned)
+        token = self._choose(self.thinker, self.think_banned, self.config.f_temp())
         if token in (self.adapter.special.think_close, BANNED):
             self.closed_by = "model" if token == self.adapter.special.think_close else "unmasked"
             return None

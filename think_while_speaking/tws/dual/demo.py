@@ -129,6 +129,10 @@ def main() -> None:
     parser.add_argument("--barge-wav", default="", help="Optional barge-in audio file replayed mid-answer")
     parser.add_argument("--out", required=True, help="Output directory for conversation.wav and logs")
     parser.add_argument("--max-think", type=int, default=8192)
+    parser.add_argument("--temperature-f", type=float, default=None)
+    parser.add_argument("--temperature-a", type=float, default=None)
+    parser.add_argument("--top-p", type=float, default=None)
+    parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--first-segment", choices=list(FIRST_SEGMENT_MODES), default="think_first")
     parser.add_argument("--opener-max-tokens", type=int, default=20)
     parser.add_argument("--opener-grace-tokens", type=int, default=12)
@@ -171,7 +175,9 @@ def main() -> None:
             closables.append(adapter)
             config = load_dual(**{**ENGINE, "max_think_tokens": args.max_think, "first_segment": args.first_segment,
                                   "opener_max_tokens": args.opener_max_tokens,
-                                  "opener_grace_tokens": args.opener_grace_tokens})
+                                  "opener_grace_tokens": args.opener_grace_tokens,
+                                  "f_temperature": args.temperature_f, "a_temperature": args.temperature_a,
+                                  "top_p": args.top_p, "seed": args.seed})
             speech = silent_speech() if args.tts == "silent" else build_tts(
                 args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text, args.tts_key_env, args.fish_key_file
             )

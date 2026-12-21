@@ -27,11 +27,7 @@ from tws.dual.boundary import (
     find_opener_sentence_end, last_mark, speakable,
 )
 from tws.dual.correct import Correction
-from tws.dual.pace import (
-    CHECK_SAID, CHECKS, FINAL_NOTE, FINAL_NOTE_AFTER_OPENER, FINAL_NOTE_TOOLS,
-    LIMIT_NOTE, LIMIT_NOTE_AFTER_OPENER, LIMIT_NOTE_TOOLS, MID_FIRST, MID_NEXT,
-    MID_NO_TOOL, SPOKEN_STYLE,
-)
+from tws.dual.pace import CHECK_SAID, CHECKS, prompt_note
 from tws.policy.config import FINAL_CONTINUATIONS, FinalContinuationRequest
 from tws.runtime.session import Session, SessionSnapshot
 
@@ -117,7 +113,7 @@ class Articulation(Correction):
             self.pace.open(len(self.think_ids))
             self._prefill()
             if hasattr(self.thinker, "pump"):
-                self.thinker.pump(self.config.temperature, self._check)  # start F in parallel at t=0
+                self.thinker.pump(self.config.f_temp(), self._check)  # start F in parallel at t=0
             session = self._opener_session()
             hard_cap = self.config.opener_max_tokens + self.config.opener_grace_tokens
             call = self._call("opener", "speak_first", session, self._detok(session), 1, hard_cap,
@@ -127,8 +123,10 @@ class Articulation(Correction):
             thought = len(self.think_ids)
             reason = self.pace.reason(thought) or "unpaced"  # a caller that did not ask can_speak
             new = self.pace.consume(thought)
-            note = (MID_NEXT if self._said() else MID_FIRST) + (MID_NO_TOOL if self.tools else "")
-            session = self._fork(self._close_ids(note) + self.answer.context_ids())
+            lang = self._prompt_lang()
+            note = (prompt_note("MID_NEXT" if self._said() else "MID_FIRST", lang)
+                    + (prompt_note("MID_NO_TOOL", lang) if self.tools else ""))
+            session = self._fork(self._close_ids(note, lang=lang) + self.answer.context_ids())
             staged = self.config.content_gate
             call = self._call("think", reason, session, self._detok(session), self._least(), pol.max_segment_tokens,
                               True, self.answer.copy() if staged else self.answer, SEGMENT_PUNCT, new)
@@ -171,9 +169,14 @@ class Articulation(Correction):
     def _detok(self, session: Session) -> str:
         return self.adapter.detokenize(session.token_ids())
 
-    def _close_ids(self, note: str, style: bool = True) -> list[int]:
+    def _close_ids(self, note: str, style: bool = True, lang: str | None = None) -> list[int]:
         """Close F's thinking in place (Way A): ``note`` (+ optional spoken style) then ``</think>``."""
-        suffix = SPOKEN_STYLE if style else ""
+        use_lang = self._prompt_lang() if lang is None else lang
+        if not style:
+            suffix = ""
+        else:
+            st = prompt_note("SPOKEN_STYLE", use_lang)
+            suffix = ("" if (use_lang == "en" and note.startswith("(")) else (" " if use_lang == "en" and note else "") + st)
         return self.adapter.tokenize("\n") + self.vocab.safe_ids(note + suffix) + self.adapter.tokenize(CLOSE_THINK)
 
     def _fork(self, ids: list[int]) -> Session:
@@ -198,12 +201,13 @@ class Articulation(Correction):
         """Shortest call before a clause mark may cut it, fixed when the call begins."""
         return self.config.min_segment_tokens if self.spoken() else self.config.first_min_segment_tokens
 
-    def _final_note(self, after_opener: bool) -> str:
+    def _final_note(self, after_opener: bool, lang: str | None = None) -> str:
+        use_lang = self._prompt_lang() if lang is None else lang
         if self.tools:
-            return FINAL_NOTE_TOOLS if self.closed_by == "model" else LIMIT_NOTE_TOOLS
+            return prompt_note("FINAL_NOTE_TOOLS" if self.closed_by == "model" else "LIMIT_NOTE_TOOLS", use_lang)
         if after_opener:
-            return FINAL_NOTE_AFTER_OPENER if self.closed_by == "model" else LIMIT_NOTE_AFTER_OPENER
-        return FINAL_NOTE if self.closed_by == "model" else LIMIT_NOTE
+            return prompt_note("FINAL_NOTE_AFTER_OPENER" if self.closed_by == "model" else "LIMIT_NOTE_AFTER_OPENER", use_lang)
+        return prompt_note("FINAL_NOTE" if self.closed_by == "model" else "LIMIT_NOTE", use_lang)
 
     def _open_rest(self) -> None:
         """The final continuation once F has closed (without thinking, ``_prefill`` already built A's session)."""
@@ -260,7 +264,8 @@ class Articulation(Correction):
     def choose_answer(self) -> int | None:
         """The call's next token (not fed yet); None for the turn end (or a banned id on an engine stream)."""
         call = self.call
-        token = self._choose(call.session, self.banned if call.wait_ok or self._end_ok() else self.banned_end)
+        token = self._choose(call.session, self.banned if call.wait_ok or self._end_ok() else self.banned_end,
+                             self.config.a_temp())
         return None if token in (self.adapter.special.im_end, BANNED) else token
 
     def _end_ok(self) -> bool:

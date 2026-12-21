@@ -2,6 +2,7 @@ aiohttp>=3.10
 huggingface_hub
 msgpack
 numpy
+pyarrow
 pytest
 pyyaml
 soundfile

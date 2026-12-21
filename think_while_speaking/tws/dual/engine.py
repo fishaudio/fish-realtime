@@ -91,6 +91,7 @@ class _Start:
     think: bool
     config: DualConfig | None = None  # the session's config when the turn started (``None``: the engine's)
     tools: tuple[dict, ...] = ()
+    language: str | None = None
     sent: float = field(default_factory=time.perf_counter)
 
 
@@ -143,9 +144,10 @@ class DualEngine:
     # ------------------------------------------------------------------ control (any thread)
 
     def start(self, generation: int, history: Sequence[Turn], think: bool,
-              config: DualConfig | None = None, tools: Sequence[dict] = ()) -> None:
+              config: DualConfig | None = None, tools: Sequence[dict] = (),
+              language: str | None = None) -> None:
         self.starts_sent += 1
-        self.commands.put(_Start(generation, list(history), think, config, tuple(tools)))
+        self.commands.put(_Start(generation, list(history), think, config, tuple(tools), language))
 
     def listen(self, key: int, history: Sequence[Turn], chunks: Sequence[UserChunk]) -> None:
         """Start prefilling the user turn that will become generation ``key``."""
@@ -243,7 +245,7 @@ class DualEngine:
         try:
             turn = DualTurn(self.adapter, start.config or self.config, start.history, start.think, g,
                             stop=lambda: g in self.cancelled or self.closing, generator=self.generator,
-                            listener=listener, encoded=self.encoded, tools=start.tools)
+                            listener=listener, encoded=self.encoded, tools=start.tools, language=start.language)
         except Exception:
             self.sink.model_finished(g, "failed", traceback.format_exc())
             return
@@ -305,7 +307,7 @@ class DualEngine:
                     if n > 0:
                         self._think(turn, n)  # A forks the latest thinking (a snapshot, no waiting)
                     if turn.thinking and hasattr(turn.thinker, "pump"):
-                        turn.thinker.pump(turn.config.temperature, turn._check)
+                        turn.thinker.pump(turn.config.f_temp(), turn._check)
                 turn.begin_call()
                 self._log_prefill(turn)
                 self._log_call(turn)
@@ -328,7 +330,7 @@ class DualEngine:
         while turn.thinking and (n := ready()) > 0:
             self._think(turn, n)
         if turn.thinking and hasattr(turn.thinker, "pump"):
-            turn.thinker.pump(turn.config.temperature, turn._check)
+            turn.thinker.pump(turn.config.f_temp(), turn._check)
 
     def _held(self, turn: DualTurn) -> bool:
         """While F thinks, a draft whose answer already holds text waits for the commit

@@ -19,6 +19,7 @@ asks at the end of F's thinking (Way A: in-place ``</think>`` closure compatible
 
 from __future__ import annotations
 
+import re
 from typing import Callable, Sequence
 
 from tws.dual.config import DualConfig
@@ -75,6 +76,115 @@ CORRECTION_ASK = ("思考已完成。用户已经听到的你的部分回答是�
                   "其中和结论相反的那个事实判断（同一对象、同一步骤）：在这一句里说清刚才哪里说错了，并说出正确的内容。"
                   "不要补完结尾没说完的半句，不重复其他内容，不讲理由。" + LANGUAGE)
 CORRECTION_TOKENS, FINISH_TOKENS = 64, 128
+
+# English control prompts (aligned with bilingual vLLM-Omni evaluation protocol).
+SPOKEN_FORM_EN = "No Markdown or lists; say formulas as natural spoken words."
+SPOKEN_STYLE_EN = "Your reply will be read aloud: speak naturally. " + SPOKEN_FORM_EN
+OPEN_NOTE_EN = (
+    "Thinking has just begun. Respond ONLY to what the user actually said in one very short spoken sentence or clause "
+    "(6-14 words, ending with punctuation, in the user's language unless another was requested). "
+    "If it is casual chat or emotion, reply naturally to what they said; if it is a question requiring analysis, "
+    "briefly frame the topic they brought up in your own words without giving any conclusion, verdict, or number yet. "
+    "Never invent a problem, topic, or numbers the user did not mention; stop right after this short sentence."
+)
+OPEN_THINK_GUARD_EN = (
+    "Thinking has just started. Respond briefly and naturally ONLY to what the user actually said, ending cleanly with "
+    "punctuation; never invent unmentioned topics or problems, and do not give any reasoning conclusion or number yet."
+)
+FINAL_NOTE_EN = (
+    "Thinking is complete. Answer briefly in spoken words: give the key reason in one or two sentences, state the "
+    "conclusion, and stop. Do not repeat what you already said; if anything said earlier was wrong, clearly correct it."
+)
+FINAL_NOTE_AFTER_OPENER_EN = (
+    "Thinking is complete. You have only spoken a brief opening line; continue directly in natural spoken words to "
+    "finish your actual reply concisely without stopping empty or repeating the opening (clearly correct anything "
+    "earlier that drifted or was wrong)."
+)
+FINAL_NOTE_TOOLS_EN = (
+    "Thinking is complete. If an available tool is needed to look up or perform the request, invoke the tool directly; "
+    "otherwise answer briefly in spoken words with the key reason and conclusion, without repeating what you already "
+    "said (correcting any earlier mistake clearly)."
+)
+LIMIT_NOTE_EN = (
+    "Thinking hit its limit and stopped. Complete the answer concisely from what you have in spoken words, give the "
+    "conclusion, and stop. Do not repeat what was already said; correct any earlier mistake clearly."
+)
+LIMIT_NOTE_AFTER_OPENER_EN = (
+    "Thinking hit its limit and stopped. You have only spoken a brief opening line; continue directly from what you "
+    "have to finish your reply concisely without stopping empty or repeating the opening (correcting any earlier drift)."
+)
+LIMIT_NOTE_TOOLS_EN = (
+    "Thinking hit its limit and stopped. If an available tool is needed to verify or act, invoke the tool directly; "
+    "otherwise complete the answer concisely in spoken words from what you have without repeating what was already "
+    "said (correcting any earlier mistake clearly)."
+)
+MID_NO_TOOL_EN = " Do not call any tool before thinking finishes."
+ONLY_DECIDED_EN = "Speak only to what the thinking decided to address. "
+PIVOT_DRIFT_EN = (
+    "If what you said earlier drifted off-topic from your thinking, pivot right back to what your thinking intends "
+    "instead of continuing the mistake; "
+)
+MID_RULES_EN = (
+    "Say only what the thinking has already settled, without computing anything new; state assumptions as assumptions; "
+    "do not say what you plan to do; for a reasoning or calculation question, do not give the final answer "
+    "(yes or no, which option, or the final number) before thinking finishes, even if you already see it; "
+    "you may state one step already derived; do not repeat the question or talk about how you will answer."
+)
+MID_FIRST_EN = (
+    "(Thinking is still in progress; briefly pause to tell the user one settled spoken sentence. "
+    + ONLY_DECIDED_EN + MID_RULES_EN + " If nothing is settled yet, stop immediately without output. "
+    + SPOKEN_FORM_EN + ")"
+)
+MID_NEXT_EN = (
+    "(Thinking is still in progress; continue from the partial reply below with one newly settled spoken sentence "
+    "without repeating anything. " + ONLY_DECIDED_EN + PIVOT_DRIFT_EN + MID_RULES_EN
+    + " If nothing new is settled, stop immediately. " + SPOKEN_FORM_EN + ")"
+)
+
+PROMPTS_BY_LANG: dict[str, dict[str, str]] = {
+    "zh": {
+        "SPOKEN_FORM": SPOKEN_FORM, "SPOKEN_STYLE": SPOKEN_STYLE,
+        "OPEN_NOTE": OPEN_NOTE, "OPEN_THINK_GUARD": OPEN_THINK_GUARD,
+        "FINAL_NOTE": FINAL_NOTE, "FINAL_NOTE_AFTER_OPENER": FINAL_NOTE_AFTER_OPENER,
+        "FINAL_NOTE_TOOLS": FINAL_NOTE_TOOLS, "LIMIT_NOTE": LIMIT_NOTE,
+        "LIMIT_NOTE_AFTER_OPENER": LIMIT_NOTE_AFTER_OPENER, "LIMIT_NOTE_TOOLS": LIMIT_NOTE_TOOLS,
+        "MID_NO_TOOL": MID_NO_TOOL, "MID_FIRST": MID_FIRST, "MID_NEXT": MID_NEXT,
+    },
+    "en": {
+        "SPOKEN_FORM": SPOKEN_FORM_EN, "SPOKEN_STYLE": SPOKEN_STYLE_EN,
+        "OPEN_NOTE": OPEN_NOTE_EN, "OPEN_THINK_GUARD": OPEN_THINK_GUARD_EN,
+        "FINAL_NOTE": FINAL_NOTE_EN, "FINAL_NOTE_AFTER_OPENER": FINAL_NOTE_AFTER_OPENER_EN,
+        "FINAL_NOTE_TOOLS": FINAL_NOTE_TOOLS_EN, "LIMIT_NOTE": LIMIT_NOTE_EN,
+        "LIMIT_NOTE_AFTER_OPENER": LIMIT_NOTE_AFTER_OPENER_EN, "LIMIT_NOTE_TOOLS": LIMIT_NOTE_TOOLS_EN,
+        "MID_NO_TOOL": MID_NO_TOOL_EN, "MID_FIRST": MID_FIRST_EN, "MID_NEXT": MID_NEXT_EN,
+    },
+}
+
+_CJK_RE = re.compile(r"[\u3400-\u9fff]")
+_LATIN_RE = re.compile(r"[A-Za-z]")
+
+
+def detect_lang(explicit: str | None = None, history_text: str = "", thought: str = "") -> str:
+    """Resolve control-prompt language (``"zh"`` or ``"en"``), defaulting to ``"zh"``."""
+    if explicit:
+        return "en" if explicit.strip().lower().startswith("en") else "zh"
+    if history_text:
+        if _CJK_RE.search(history_text):
+            return "zh"
+        if _LATIN_RE.search(history_text):
+            return "en"
+    if thought:
+        if _CJK_RE.search(thought):
+            return "zh"
+        if len(_LATIN_RE.findall(thought)) >= 3:
+            return "en"
+    return "zh"
+
+
+def prompt_note(name: str, lang: str = "zh") -> str:
+    """Look up a control prompt by ``name`` for ``lang`` (``"zh"`` or ``"en"``)."""
+    table = PROMPTS_BY_LANG["en" if (lang or "").strip().lower().startswith("en") else "zh"]
+    return table[name]
 
 # Optional content gate checks (``speak.Articulation._gate``).
 CHECK_PRE = "思考尚未完成。"

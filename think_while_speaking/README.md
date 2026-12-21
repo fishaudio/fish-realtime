@@ -1,20 +1,20 @@
 # Training-Free Think-While-Speaking for Realtime1-Mini
 
 > [!NOTE]
-> **Parallel experimental runtime.** This directory lives alongside [`realtime/`](../realtime) without modifying it. It implements a **100% training-free dual-stream** think-while-speaking runtime for an unmodified `Realtime1-Mini-Thinker`, running on **the same public open-source `vLLM-Omni` / `SGLang-Omni` `/v1/chat/completions` serving stack**, [`realtime/atd_server`](../realtime/atd_server), and `s2-pro` / Fish Audio streaming TTS as [`realtime/`](../realtime).
+> **Parallel experimental runtime.** This directory sits next to [`realtime/`](../realtime) and leaves it untouched. It runs a **training-free dual-stream** think-while-speaking loop on an unmodified `Realtime1-Mini-Thinker`, using the same public `vLLM-Omni` / `SGLang-Omni` `/v1/chat/completions` serving stack, [`realtime/atd_server`](../realtime/atd_server), and `s2-pro` / Fish Audio streaming TTS as [`realtime/`](../realtime).
 
 ![Training-Free Think-While-Speaking dual-stream timeline comparing Native, Think-First, and Speak-First modes](assets/tws-timeline.svg)
 
 ## Overview
 
-In standard audio-reasoning serving (`realtime/`), the model finishes its entire `<think>...</think>` block before producing its first spoken word. **Think-While-Speaking** keeps model weights and `chat_template.jinja` completely unmodified, adds zero extra VRAM, and coordinates two logical streams over standard `/v1/chat/completions`:
+In standard audio-reasoning serving (`realtime/`), the model finishes its entire `<think>...</think>` block before speaking the first word. **Think-While-Speaking** keeps model weights and `chat_template.jinja` unchanged, uses no extra VRAM, and coordinates two logical streams over standard `/v1/chat/completions`:
 
-- **Formulation (F)** — keeps one open streaming `/v1/chat/completions` request (`chat_template_kwargs={"enable_thinking": true}`, `skip_special_tokens=false`, `stop=["</think>"]`, up to `--max-think` tokens) over the caller's raw 16 kHz WAV `input_audio` turns and settled history. F never sees speaking prompts or partial speech branches.
-- **Articulation (A)** — closes F's thinking **in place** inside the final `assistant` message (`<think>\n{F_so_far}\n{note}\n</think>\n\n{said_so_far}`) and continues via `continue_final_message=true, add_generation_prompt=false, chat_template_kwargs={"enable_thinking": false}` (**Way A**). This keeps the default `chat_template.jinja` intact, works identically across `vLLM` 0.32 and 0.35+ (`--reasoning-parser qwen3`), and reuses the engine's KV prefix cache across all audio and F thinking tokens.
-- **Two Live-Switchable Opening Modes**:
-  - **`Think-First` (Recommended default, `--first-segment think_first`)** — waits until F reaches a thought sentence boundary past `240` tokens (cap `320`, or `120/160` / `80/120`), then speaks settled progress in parallel while F keeps thinking. Short queries finish thinking before the gate and go straight to the final reply.
-  - **`Speak-First` (MPS v2 + A2 Dynamic Opener, `--first-segment speak_first`)** — starts a parallel model-generated opening clause immediately at `t = 0` alongside F (zero hardcoded filler scripts), using a `20`-token soft target + `12`-token punctuation grace window, an A2 no-boundary guard (`0.00%` opener truncation), anti-drift mid-thought continuation, and a one-shot `final_rescue` preserving tool calls (`0.00%` opener-only stalls).
-- **Strict Tool Boundary & Cancellation** — speculative `opener` and mid-thought `think` calls hard-block tool calling (`<tool_call>` / `delta.tool_calls`); tools execute only after `</think>` closes. Barge-in or cancel aborts in-flight F/A HTTP/SSE streams and TTS requests immediately.
+- **Formulation (F)** opens one streaming `/v1/chat/completions` request (`chat_template_kwargs={"enable_thinking": true}`, `skip_special_tokens=false`, `stop=["</think>"]`, up to `--max-think` tokens) over the caller's raw 16 kHz WAV `input_audio` turns and settled history. F never sees speaking instructions or partial spoken branches.
+- **Articulation (A)** closes F's thinking in place inside the last `assistant` message (`<think>\n{F_so_far}\n{note}\n</think>\n\n{said_so_far}`) and continues with `continue_final_message=true, add_generation_prompt=false, chat_template_kwargs={"enable_thinking": false}` (**Way A**). The default `chat_template.jinja` stays intact, vLLM 0.32 and 0.35+ (`--reasoning-parser qwen3`) behave the same way, and the server reuses its KV prefix cache across the audio tokens and F's reasoning tokens.
+- **Two live-switchable opening modes**:
+  - **`Think-First` (default, `--first-segment think_first`)** waits until F finishes a thought sentence past `240` tokens (hard cap `320`, or presets `120/160` and `80/120`), then speaks settled intermediate points while F keeps thinking. Short queries finish thinking before the gate and go straight to the final answer.
+  - **`Speak-First` (MPS v2 + A2 dynamic opener, `--first-segment speak_first`)** starts a parallel model-generated opening clause at `t = 0` alongside F (no hardcoded filler phrases). It uses a `20`-token soft target, a `12`-token punctuation grace window, an A2 no-boundary guard that suppresses unpunctuated stubs, anti-drift mid-thought continuation, and a one-shot `final_rescue` that keeps tool calls working.
+- **Tool boundary and cancellation**: speculative `opener` and mid-thought `think` calls block tool calling (`<tool_call>` and `delta.tool_calls`); tools run only after `</think>` closes. Barge-in or cancel aborts in-flight F/A HTTP streams and TTS requests immediately.
 
 ```
 OpenAI Realtime client / browser / WAV
@@ -34,48 +34,91 @@ OpenAI Realtime client / browser / WAV
 | Component | [`realtime/`](../realtime) | `think_while_speaking/` |
 | --- | --- | --- |
 | **Agent model** | Public `vLLM-Omni` / `SGLang-Omni` `/v1/chat/completions` (`input_audio` WAV base64) | Same public `vLLM-Omni` / `SGLang-Omni` `/v1/chat/completions` (`tws/model/openai_chat.py`, Way A `continue_final_message=true` + `enable_thinking=false` on closed continuations) |
-| **Turn detection** | `atd_server` (`fishaudio/realtime1-mini-atd`, 320 ms WS) | Connects directly to the same `realtime/atd_server` (`/v1/atd/session?sr=16000`), or `--turn-taking vad` (`web` / `demo`) |
+| **Turn detection** | `atd_server` (`fishaudio/realtime1-mini-atd`, 320 ms WS) | Connects directly to `realtime/atd_server` (`/v1/atd/session?sr=16000`), or `--turn-taking vad` (`web` / `demo`) |
 | **Speech (TTS)** | `--tts server` (`s2-pro` `/v1/audio/speech`, `voices/agent.wav`) or `--tts fish` (`FISH_API_KEY`) | Same `--tts server` (`../realtime/voices/agent.wav`, 44.1 kHz → 16 kHz via `soxr`) and `--tts fish` (pinned default voice `FISH_VOICE`, overridable via `--voice`) |
-| **Client interfaces** | OpenAI Realtime GA WebSocket (`/v1/realtime`, with tool calling) | **All three**: OpenAI Realtime GA WebSocket (`tws.dual.realtime_server`, multi-step tool calling, compatible with `evals/duplex_interaction` and `evals/tau_voice`), browser AudioWorklet UI (`tws.dual.web`, live Think-First/Speak-First + pace toggles), and offline WAV CLI (`tws.dual.demo`) |
+| **Client interfaces** | OpenAI Realtime GA WebSocket (`/v1/realtime`, with tool calling) | OpenAI Realtime GA WebSocket (`tws.dual.realtime_server`, multi-step tool calling), browser AudioWorklet UI (`tws.dual.web`, live Think-First / Speak-First and pace toggles), and offline WAV CLI (`tws.dual.demo`) |
 
-## Locked 779-Item Benchmark & 12-Run Full-Duplex E2E
+## Public Benchmark Results (3,306 Items)
 
-All metrics below are measured under a **strict same-configuration protocol** on **`fishaudio/realtime1-mini-thinker`** (`vLLM-Omni` 0.35.0, `bfloat16`, `MTP=3`, `--enable-prefix-caching`, `--reasoning-parser qwen3`, `--tool-call-parser qwen3_coder`, 8× NVIDIA B200, TP=1, `T=0.0`) across **4 frozen benchmark suites** (`AudioMC-v2` 179×2 + `Scheme-B` 389 + `BBA-50` 50×2 + `E-Fresh-Hold` 161 = **1,008 official trials per mode**, scored by frozen Judge `deepseek-v4.1-flash`) plus **12 full-duplex E2E runs per TWS mode** (6 normal + 6 barge-in with follow-up).
+All numbers below come from a single-run (`repeats=1`) evaluation of **`fishaudio/realtime1-mini-thinker`** on public **`vLLM-Omni`** (`bfloat16`, `MTP=3`, `--enable-prefix-caching`, `--reasoning-parser qwen3`, `--tool-call-parser qwen3_coder`, 8× NVIDIA B200, TP=1) with official recommended sampling (`f_temperature=0.6`, `a_temperature=0.3`, `top_p=0.95`, `seed=42`, `max_think_tokens=8192`, `system_prompt=""`, default `240/320` first-thought gate) across **6 public audio benchmarks (3,306 items total)**:
 
-> **Same-config timing note:** **First Audio** latency includes the same simulated `+0.15s` first-chunk TTS buffer across `Native` and all TWS modes identically. **Substantive p50** measures time to the first reasoning-backed clause (excluding dynamic openers). All 5 modes had **0 inference errors**, **0 Judge unknowns**, **0 control leaks**, and **0.00 v2 Markdown defects per 100 turns**.
+- **Pure-speech interactive benchmarks (2,306 items)**: `Big-Bench Audio` (1,000), `AudioMC` (452 multi-turn dialogues), `VoiceBench AlpacaEval` (199), `VoiceBench CommonEval` (200), and `VoiceBench OpenBookQA` (455).
+- **Acoustic reasoning preservation (1,000 items, isolated)**: `MMAR` (1,000) is always reported separately and excluded from the speech-interactive latency and quality aggregates.
 
-[![Realtime1-Mini-Thinker 779-Item Locked Benchmark Summary Table](assets/tws-benchmark-table.svg)](assets/tws-benchmark-table.svg)
+> [!NOTE]
+> **Conservative latency accounting.** For `No-Think` and `Native`, `first_play_s` measures time to the first post-think text token plus a fixed `0.15s` simulated TTS buffer (`TTFT + 0.15s`). For all TWS modes, `first_play_s` measures time to the first complete speakable clause emitted to TTS plus `0.15s` (`First-Clause + 0.15s`), which puts TWS at a deliberate handicap on short turns. Every mode recorded **0 inference errors** and **0 control-tag leaks** (`<think>`, `</think>`, `<|im_end|>`, `<tool_call>`). AudioMC APR, VoiceBench 1–5 ratings, and BBA/MMAR semantic checks use a frozen LLM judge (`deepseek-v4.1-flash`); OpenBookQA uses deterministic MCQ extraction.
 
-[![Realtime1-Mini-Thinker Accuracy vs Latency Pareto and Per-Suite Speedup](assets/tws-latency-accuracy.svg)](assets/tws-latency-accuracy.svg)
+[![Realtime1-Mini-Thinker Public Benchmark Summary Table](assets/tws-benchmark-table.svg)](assets/tws-benchmark-table.svg)
 
-### Overall Summary (`fishaudio/realtime1-mini-thinker` on Public `vLLM-Omni`)
+[![Realtime1-Mini-Thinker Speech-Interactive Quality vs p90 Latency and Per-Benchmark Speedup](assets/tws-latency-accuracy.svg)](assets/tws-latency-accuracy.svg)
 
-| Mode | Locked Score ↑ | 779-Item Acc ↑ | First Audio p50 ↓ | First Audio p90 ↓ | Substantive p50 ↓ | Premature (390) ↓ | Opener-Only ↓ | Trunc. (Open / C1) ↓ | Active Barge Max ↓ | E2E Follow-Up | Ctrl Leak / v2 MD |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Native** *(Single-stream ref)* | — | 71.05% | 1.353s | 3.053s | 1.353s | — | 0.00% | — | — | — | 0 / 0.00 |
-| **Think-First · 240** *(Recommended)* | **78.08** | **72.78%** | 0.926s | 1.286s | 0.926s | **5.77%** | **0.00%** | — / **0.00%** | **0.4 ms** | 6/6 | 0 / 0.00 |
-| **Think-First · 120** | 75.84 | 69.90% | 0.771s | 1.072s | **0.771s** | 12.31% | **0.00%** | — / 0.18% | **0.4 ms** | 6/6 | 0 / 0.00 |
-| **Speak-First · 240** *(MPS v2+A2)* | 71.04 | 66.75% | 0.383s | 0.532s | 3.354s | 34.74% | **0.00%** | **0.00%** / 0.17% | 0.0 ms† | 6/6 | 0 / 0.00 |
-| **Speak-First · 120** *(MPS v2+A2)* | 71.03 | 67.27% | **0.381s** | **0.531s** | 3.337s | 36.02% | **0.00%** | **0.00%** / 0.16% | 0.0 ms† | 6/6 | 0 / 0.00 |
+### Main Modes (`fishaudio/realtime1-mini-thinker` on Public `vLLM-Omni`)
 
-> † On B200 with MTP=3, `Speak-First` finished all ~725–792 thinking tokens plus the final answer while its ~2 s dynamic opener was still playing (before the 3.78 s E2E barge-in timer fired), so all 6 barge-ins occurred during pure playback (`0.0 ms`, 6/6 follow-up pass); active mid-LLM stream cancellation on the same `vLLM-Omni` engine is verified at **0.4 ms** on `Think-First`.
+| Mode | BBA ↑ *(1,000)* | AudioMC ↑ *(452 APR)* | AlpacaEval ↑ *(199, /5)* | CommonEval ↑ *(200, /5)* | OpenBookQA ↑ *(455)* | Speech p50 ↓ | Speech p90 ↓ | Sub. p50 ↓ | Empty ↓ | Stall >100ms ↓ *(all / mseg)* | Server KV Hit ↑ | Req / Item | MMAR ↑ *(1,000, isolated)* |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **No-Think** *(`enable_thinking=False`)* | 61.4% *(57.0%)* | 37.61% | 4.482 | 3.795 | 88.79% | **0.29s** | **0.41s** | **0.29s** | 0.00% | 0.0% / 0.0% | 0.0% | 1.00 | **73.1%** *(73.6%)* |
+| **Native** *(Think-Then-Speak)* | **99.6%** *(98.5%)* | 61.73% | **4.814** | 4.205 | 93.63% | 1.22s | 4.91s | 1.22s | 1.65% | 0.0% / 0.0% | 39.9% | 1.00 | 71.8% *(71.8%)* |
+| **Think-First** *(Recommended)* | 97.7% *(92.8%)* | **63.94%** | 4.673 | **4.275** | **93.85%** | 1.31s | 1.92s | 1.31s | **0.00%** | 2.5% / 4.3% | **72.3%** | 2.73 | 73.0% *(73.5%)* |
+| **Speak-First** *(MPS v2+A2)* | 98.1% *(86.1%)* | 51.11% | 4.608 | 4.125 | 93.19% | 0.36s | 0.50s | 3.99s | **0.00%** | 2.7% / 2.7% | 63.3% | 4.47 | 67.5% *(59.3%)* |
 
-### Per-Suite Breakdown (Accuracy / First-Audio p50 / p90)
+> Numbers in parentheses under **BBA** and **MMAR** are deterministic exact/regex accuracies alongside LLM-judge accuracies. **Empty** is the rate of turns with empty spoken output on the 2,306 speech-interactive items (all 38 empty turns in `Native` were `length`-truncated thinking blocks; `Native` also had `2.5%` empty replies on `MMAR`, vs. `0.00%` for every TWS mode). **Sub. p50** is median time to the first reasoning-backed clause (excluding `Speak-First` openers). **Req / Item** counts all client-initiated model requests on the 2,306 speech-interactive items. AudioMC APR is scored against the merged `pass_criteria` prompt (`APR = ARS`); `bench/datasets.py` also unpacks individual atomic rubrics from `ScaleAI/audiomc`, so offline per-rubric scoring is stricter.
 
-| Suite (*items / trials*) | Think Med. | Native (Acc / p50 / p90) | Think-First · 240 | Think-First · 120 | Speak-First · 240 | Speak-First · 120 |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`AudioMC-v2`** (179 / 358) | ~736 tok | 58.10% / 3.00s / 6.74s | 56.70% / 1.51s / 1.78s *(prem 7.82%)* | 57.54% / 1.06s / 1.32s *(prem 10.34%)* | 47.49% / 0.45s / 0.65s *(prem 32.40%)* | 50.28% / 0.45s / 0.65s *(prem 32.96%)* |
-| **`E-Fresh-Hold`** (161 / 161) | ~528 tok | 64.60% / 1.77s / 4.93s | **72.05%** / 1.29s / 1.83s *(prem 4.97%)* | 63.35% / 1.03s / 1.40s *(prem 12.42%)* | 67.08% / 0.47s / 0.79s *(prem 44.72%)* | 65.84% / 0.46s / 0.78s *(prem 46.58%)* |
-| **`BBA-50`** (50 / 100) | ~177 tok | 99.00% / 0.94s / 1.87s | **99.00%** / 0.91s / 1.29s *(prem 1.00%)* | 91.00% / 0.81s / 0.94s *(prem 19.00%)* | 96.00% / 0.33s / 0.38s *(prem 11.00%)* | 96.00% / 0.33s / 0.39s *(prem 13.00%)* |
-| **`Scheme-B`** (389 / 389) | 45 tok | 76.09% / 0.47s / 0.73s | **77.12%** / 0.51s / 0.83s | 75.58% / 0.53s / 0.84s | 71.72% / 0.32s / 0.39s | 71.98% / 0.32s / 0.39s |
+### Per-Benchmark First-Audio Latency (`p50 / p90`, seconds)
 
-### Objective Analysis & Honest Trade-Offs
+| Benchmark (*items*) | Think p50 *(Native)* | No-Think | Native | Think-First | Speak-First |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`AudioMC`** (452) | 764 tok | 0.40s / 0.57s | 3.86s / 9.75s | **1.86s / 2.17s** *(4.5× p90)* | **0.49s / 0.72s** *(13.6× p90)* |
+| **`VoiceBench CommonEval`** (200) | 218 tok | 0.25s / 0.28s | 1.19s / 5.41s | 1.45s / **1.83s** *(3.0× p90)* | **0.31s / 0.36s** *(15.1× p90)* |
+| **`VoiceBench AlpacaEval`** (199) | 114 tok | 0.24s / 0.29s | 0.82s / 5.16s | 0.88s / **1.86s** *(2.8× p90)* | **0.33s / 0.38s** *(13.5× p90)* |
+| **`Big-Bench Audio`** (1,000) | 180 tok | 0.29s / 0.35s | 1.21s / 2.90s | 1.26s / **1.74s** *(1.7× p90)* | **0.34s / 0.42s** *(6.9× p90)* |
+| **`VoiceBench OpenBookQA`** (455) | 64 tok | 0.30s / 0.32s | 0.64s / 1.61s | 0.69s / 1.58s | **0.37s / 0.43s** *(3.7× p90)* |
+| **`MMAR`** (1,000, *isolated*) | 45 tok | 0.31s / 0.34s | 0.55s / 0.85s | 0.60s / 1.00s | **0.35s / 0.44s** *(1.9× p90)* |
 
-1. **`Think-First · 240` is the recommended default** — Pareto-dominates `Native` with **72.78% accuracy (+1.73 pp over Native)** (`E-Fresh-Hold +7.45 pp`, `BBA-50 99.00%`), cuts overall p90 latency **2.4×** (`3.05s → 1.29s`) and `AudioMC-v2` p90 **3.8×** (`6.74s → 1.78s`), while keeping premature claims at **5.77%** and C1 truncation at **0.00%**.
-2. **`Speak-First` (MPS v2 + A2) delivers sub-400 ms TTFA with clear zero-training trade-offs**:
-   - **Gains**: cuts overall first-audio p50/p90 to **`0.38s / 0.53s`** (`AudioMC-v2` **6.7×** faster), generates natural context-aware openers with zero hardcoded scripts, and keeps opener truncation at **`0.00%`** and opener-only stalls at **`0.00%`** (`BBA-50 96.00%`, `E-Fresh-Hold 65.8–67.1%`).
-   - **Trade-offs**: without *Think-Incomplete SFT*, opening before any `<think>` tokens lowers 779-item accuracy by **3.8–4.3 pp** (primarily on complex multiple-choice audio comprehension `AudioMC-v2`), increases premature-claim rate to **34.7–36.0%** (of which the opener contributes `32.7–33.0%`), and defers the first *substantive* reasoning clause to `~3.35s` while the ~2 s opener plays. Keep `Think-First · 240` as the default for accuracy-critical tasks and switch to `Speak-First` when immediate sub-400 ms conversational responsiveness is prioritized.
-3. **Short queries (`Scheme-B`)**: when `<think>` takes ~45 tokens (`Native` `0.47s`), `Think-First` adds ~`0.04–0.06s` scheduling overhead (`0.51–0.53s`), while `Speak-First` still responds in `0.32s`.
+### Benchmark Findings and Trade-Offs
+
+1. **`No-Think` vs. `Native`**: Turning off `<think>` keeps p90 at `0.41s`, but `Big-Bench Audio` falls from `99.6%` to `61.4%` (`-38.2 pp`) and `AudioMC` falls from `61.73%` to `37.61%` (`-24.12 pp`). Turning `<think>` on restores reasoning accuracy at the cost of `4.91s` speech p90 (`9.75s` on `AudioMC`) and `1.65%` length-truncated empty replies (`4.2%` on `AudioMC`, `7.0%` on `CommonEval`, `2.5%` on `MMAR`).
+2. **`Think-First` (recommended default)**: Cuts speech-interactive p90 **2.6×** (`4.91s → 1.92s`) and `AudioMC` p90 **4.5×** (`9.75s → 2.17s`), brings empty truncated replies down to **`0.00%`** via `LIMIT_NOTE`, and edges past `Native` on `AudioMC` (`+2.21 pp`), `CommonEval` (`+0.070`), `OpenBookQA` (`+0.22 pp`), and isolated `MMAR` (`+1.2 pp`), with a **`72.3%`** server KV prefix-cache hit rate (`80.8%` on prompts ≥1,024 tokens). On the downside, `Big-Bench Audio` drops `-1.9 pp` (`99.6% → 97.7%`; deterministic regex `98.5% → 92.8%`), `AlpacaEval` drops `-0.141/5` (`4.814 → 4.673`), and median speech p50 is `0.08s` slower than `Native` (`1.31s` vs. `1.22s`) under the conservative first-clause metric. It sends `2.73` client requests/item, and `2.52%` of all turns (`4.33%` of multi-segment turns, mean gap `3.8 ms`) hit a `>100 ms` inter-segment rebuffer.
+3. **`Speak-First` (MPS v2 + A2)**: Lowers speech-interactive `p50 / p90` to **`0.36s / 0.50s`** (**9.8×** lower p90 than `Native`, and up to **15.1×** lower on `CommonEval` at `0.36s` / **13.6×** on `AudioMC` at `0.72s`), keeps empty turns at `0.00%`, keeps opener-to-substantive gap p50/p90 at `0.0 ms`, and holds `Big-Bench Audio` at `98.1%` and `OpenBookQA` at `93.19%`. Speaking before any `<think>` token costs **`-10.62 pp`** on multi-turn constraint-heavy `AudioMC` (`61.73% → 51.11%`) and **`-4.3 pp`** on isolated `MMAR` (`71.8% → 67.5%`), pushes the first *substantive* clause median out to `3.99s` while the opener plays, and sends `4.47` client requests/item.
+
+## Reproducing the Public Benchmarks
+
+The `bench/` package loads all 6 public benchmarks directly from pinned HuggingFace datasets (`ArtificialAnalysis/big_bench_audio`, `ScaleAI/audiomc`, `hlt-lab/voicebench`, and `BoJack/MMAR`), runs `think_while_speaking`'s own `DualEngine` + `OpenAIChatAdapter` (plus `no_think` and `native` single-stream baselines), and writes deterministic and optional LLM-judge scorecards.
+
+```bash
+cd think_while_speaking
+
+# 1. Start public vLLM-Omni (see section below; add --enable-prompt-tokens-details for per-request KV usage)
+# 2. Run any subset of suites and modes (downloads/caches public HF datasets into ./bench_cache on first run)
+python -m bench.run_public_suite \
+  --thinker-url http://127.0.0.1:8000/v1 \
+  --thinker-model fishaudio/realtime1-mini-thinker \
+  --server-parses \
+  --suites big_bench_audio,audiomc,voicebench_alpacaeval,voicebench_commoneval,voicebench_openbookqa,mmar \
+  --modes no_think,native,think_first,speak_first \
+  --temperature-f 0.6 --temperature-a 0.3 --top-p 0.95 --seed 42 --max-think 8192 \
+  --cache-dir ./bench_cache --out ./bench_runs --concurrency 6
+
+# 3a. Score deterministically offline (BBA regex, OpenBookQA MCQ, MMAR string_match, latency, rebuffer, KV hit)
+python -m bench.score_public_suite \
+  --manifest ./bench_cache/public_suite_manifest.json \
+  --runs-dir ./bench_runs \
+  --modes no_think,native,think_first,speak_first \
+  --no-judge --out ./bench_runs/score_det_summary.json
+
+# 3b. Score with your own OpenAI-compatible LLM judge (AudioMC APR, VoiceBench 1-5, optional --judge-bba-mmar)
+OPENAI_API_KEY=... python -m bench.score_public_suite \
+  --manifest ./bench_cache/public_suite_manifest.json \
+  --runs-dir ./bench_runs \
+  --modes no_think,native,think_first,speak_first \
+  --judge-base-url https://api.openai.com/v1 \
+  --judge-model gpt-4o-mini --judge-api-key-env OPENAI_API_KEY \
+  --judge-bba-mmar --out ./bench_runs/score_judge_summary.json
+
+# 4. Regenerate the benchmark SVG figures from a full scored summary JSON
+python scripts/gen_benchmark_figures.py ./bench_runs/score_judge_summary.json assets/
+```
+
+For multi-GPU runs, launch one `vLLM-Omni` server per GPU and pass `--shard 0/8` … `--shard 7/8` across parallel runner processes; `--overwrite` forces recomputation of already completed JSON traces.
 
 ## System Prompt & Runtime Behavior
 
@@ -87,66 +130,65 @@ Both `tws.dual.realtime_server` and `tws.dual.web` share the same default `syste
 You are speaking live with the user over audio, not text chat.
 ```
 
-- **How to override**: pass `--instructions "..."` on `realtime_server` or `web` (pass `--instructions ""` to omit the `system` message completely). On `/v1/realtime`, clients can also override it per session via `session.update` (`session.instructions`). `DualConfig.system_prompt` itself defaults to `""`, and the offline `tws.dual.demo` CLI leaves it empty.
-- **Why `"short"` / `"concise"` is intentionally omitted**:
-  - Leaving the `system` prompt completely empty occasionally causes the base model to treat live voice turns as text chat (for example, claiming it can see the user typing).
-  - Conversely, adding explicit brevity directives such as *"Keep replies short and concise"* noticeably suppresses reasoning depth on `Realtime1-Mini-Thinker`. In a 50-question controlled GPU check on `vLLM-Omni` (20 Big Bench Audio logic + 10 hard math/logic + 20 Argon audio reasoning items, `T=0.0`), adding brevity wording cut `<think>` length by ~41–42% (BBA median `519.5 → 288.5` tokens), dropped `≥240`-token mid-thought overlap triggers on BBA from `18/20` to `11/20`, and rushed one multi-step navigation item to a wrong answer.
-  - The voice-only default grounds the model in a live audio call while preserving deep reasoning and mid-thought overlap on complex questions (`19/20` BBA, `10/10` hard math/logic, `16/20` BBA turns reaching `≥240` think tokens).
-- **F vs. A prompt separation**:
-  - **F** sees only the `system` prompt (if non-empty) and conversation history — never speaking-style directives or partial-speech constraints.
-  - **A** receives internal control notes (`tws/dual/pace.py`) only on its own branch: `MID_FIRST`, `MID_NEXT` (with explicit anti-drift pivot `PIVOT_DRIFT`), `MID_NO_TOOL`, `FINAL_NOTE`, `FINAL_NOTE_AFTER_OPENER`, `LIMIT_NOTE`, `LIMIT_NOTE_AFTER_OPENER`, `FINAL_NOTE_TOOLS`, and `LIMIT_NOTE_TOOLS`. `AnswerText` (`tws/dual/answer.py`, `tws/dual/spoken.py`, `tws/dual/mathspeech.py`) further strips Markdown/tables and converts math expressions into speakable text before TTS.
+- **Overriding**: pass `--instructions "..."` on `realtime_server` or `web` (pass `--instructions ""` to omit the `system` message). On `/v1/realtime`, clients can also override it per session through `session.update` (`session.instructions`). `DualConfig.system_prompt` defaults to `""`, and both `tws.dual.demo` and `bench.run_public_suite` default to no system prompt.
+- **Omitting `"short"` / `"concise"`**:
+  - Leaving `system` empty in live chat occasionally makes the base model answer as if the user were typing.
+  - Adding explicit brevity wording such as *"Keep replies short and concise"* cuts `<think>` depth on `Realtime1-Mini-Thinker`. In a 50-item controlled GPU check on `vLLM-Omni` (20 Big-Bench Audio logic + 10 math/logic + 20 multi-step audio reasoning items, `T=0.0`), brevity wording cut `<think>` length by ~41–42% (BBA median `519.5 → 288.5` tokens), dropped `≥240`-token mid-thought triggers on BBA from `18/20` to `11/20`, and caused one multi-step navigation item to end wrong.
+  - The voice-only line grounds the model in a voice call while keeping deep reasoning intact (`19/20` BBA, `10/10` math/logic, `16/20` BBA turns reaching `≥240` think tokens).
+- **F vs. A prompt separation (bilingual `zh` / `en`)**: F sees only the `system` prompt (if set) and conversation history. A receives internal control notes (`tws/dual/pace.py`) only on its own branch: `MID_FIRST`, `MID_NEXT` (with `PIVOT_DRIFT`), `MID_NO_TOOL`, `FINAL_NOTE`, `FINAL_NOTE_AFTER_OPENER`, `LIMIT_NOTE`, `LIMIT_NOTE_AFTER_OPENER`, `FINAL_NOTE_TOOLS`, and `LIMIT_NOTE_TOOLS`, in Chinese or English (selected via explicit `language` or auto-detected from user text / thinking, defaulting to Chinese). `AnswerText` (`tws/dual/answer.py`, `tws/dual/spoken.py`, `tws/dual/mathspeech.py`) strips Markdown and tables and turns math expressions into spoken words before TTS.
 
 ### Dynamic `Speak-First` (MPS v2 + A2) & `final_rescue`
 
-When `--first-segment speak_first` is selected (or toggled live in the Web UI):
+When `--first-segment speak_first` is enabled (or toggled live in the Web UI):
 
-1. **Zero hardcoded filler scripts**: the opener is always dynamically generated by the model in parallel with F (`t = 0`), placing `OPEN_NOTE` in a trailing `user` turn and `OPEN_THINK_GUARD` + `SPOKEN_STYLE` inside a closed `<think>...</think>` prefix (`continue_final_message=true, enable_thinking=false`) so base audio + KV prefix caching remains 100% intact.
-2. **Soft cap (`20`) + punctuation grace window (`+12` = `32`)**: before `opener_max_tokens=20`, the opener stops only on a complete sentence end; once `≥20` tokens are reached without one, it enters a `opener_grace_tokens=12` grace window and cuts cleanly at the first safe balanced clause boundary. Any `<tool_call>` or `delta.tool_calls` during opener generation immediately aborts and suppresses the opener (`tool_suppressed`).
-3. **A2 no-boundary guard**: if the opener hits the 32-token hard cap or stops early with no safe punctuation boundary, it is cleanly suppressed (`no_boundary`, 0 bytes sent to TTS) and hands off seamlessly to mid-thought/final generation.
-4. **One-shot `final_rescue` preserving tool calls**: because HTTP serving engines do not support logit-level EOS masking, a base model given only an opener prefix can occasionally emit immediate EOS on the primary final call. When that happens with no substantive speech and no tool calls, `Articulation` automatically issues one `final_rescue` continuation (`FINAL_NOTE_AFTER_OPENER` / `LIMIT_NOTE_AFTER_OPENER`, without repeating the opener prefix) while preserving both structured `delta.tool_calls` and raw `<tool_call>` XML parsing (`0.00%` opener-only stalls on 779 items).
+1. **No hardcoded filler scripts**: the opener is generated dynamically by the model in parallel with F at `t = 0`. It puts `OPEN_NOTE` in a trailing `user` turn and `OPEN_THINK_GUARD` + `SPOKEN_STYLE` inside a closed `<think>...</think>` prefix (`continue_final_message=true, enable_thinking=false`), keeping audio and KV prefix caching intact.
+2. **Soft cap (`20`) and punctuation grace window (`+12` = `32`)**: before `opener_max_tokens=20`, the opener stops only on a full sentence end; past `20` tokens it enters a `opener_grace_tokens=12` window and cuts at the first safe balanced clause boundary. Any `<tool_call>` or `delta.tool_calls` during opener generation aborts and suppresses the opener (`tool_suppressed`).
+3. **A2 no-boundary guard**: if the opener reaches the 32-token hard cap or stops without a safe punctuation boundary, it is suppressed (`no_boundary`, 0 bytes to TTS) and hands off to mid-thought or final speech.
+4. **One-shot `final_rescue` preserving tool calls**: HTTP serving engines do not expose logit-level EOS masking, so a base model given only an opener prefix can occasionally emit immediate EOS on the primary final call. When that happens with no substantive speech and no tool calls, `Articulation` issues one `final_rescue` continuation (`FINAL_NOTE_AFTER_OPENER` / `LIMIT_NOTE_AFTER_OPENER`, without repeating the opener prefix) while preserving both structured `delta.tool_calls` and raw `<tool_call>` XML parsing (`0.00%` empty spoken replies on all 3,306 public benchmark items).
 
 ### Mind Pacing & Stage A+ Boundary Protection
 
-Engine-backed runs (`ENGINE` in `tws/dual/config.py`) use `joint="serial"`, `first_segment="think_first"` (default), and `draft_one_segment=True` (during an ATD `eager` event, A prepares at most one substantive segment and holds playback until `turn_end` commits):
+Engine-backed live runs (`ENGINE` in `tws/dual/config.py`) use `joint="serial"`, `first_segment="think_first"` (default), and `draft_one_segment=True` (during an ATD `eager` event, A prepares at most one substantive segment and holds playback until `turn_end` commits):
 
-- **First mid-thought call (`--pace`, default `240/320`)**: presets `240/320`, `120/160`, and `80/120` (CLI `--pace` on `realtime_server`; live toggle in `web` UI). A waits until F reaches a thought sentence boundary after `first_think_tokens` (`240`) tokens, or fires at `think_first_tokens` (`320`). This is only an A-start gate — F continues thinking up to `--max-think` (`8192`).
-- **Subsequent mid-thought calls**: `pace_tokens=80` / `pace_max_tokens=128`, gated by playback watermark `tau_seconds=1.2 s` (`tau_auto` raises `tau` to measured decode+TTS lead time + `0.3 s`).
-- **Expanded `simple_turns` routing**: `think_mode="auto"` skips thinking for short confirmation/greeting text turns across Chinese, English, and Japanese (`DEFAULT_SIMPLE_TURNS` in `tws/dual/config.py`); raw audio turns without a transcript always think. Pass `--no-thinking` on `realtime_server` to disable thinking globally.
-- **Stage A+ 3-state boundary protection (`tws/dual/boundary.py`, `tws/dual/speak.py`)**: protects decimals (`3.14`), thousands (`3,000`), timestamps (`12:30`), URLs and cross-chunk domains (`http://`, `https://example.com`), line-start list numbers (`1.`), title vs. clause-ending abbreviations (`Dr. Smith` vs. `etc. The answer is B.`), ellipses, and balanced quotes/brackets/Markdown spans, absorbing trailing closing quotes/delimiters cleanly. Once audio playback has started (`sent > 0`), `_release()` prefers full sentence ends and holds comma splits until `≥16` characters accumulate (`first_min_segment_tokens=8`, `min_segment_tokens=16`, `emit_min_chars=8`).
+- **First mid-thought call (`--pace`, default `240/320`)**: presets `240/320`, `120/160`, and `80/120` (CLI `--pace` on `realtime_server`; live toggle in `web` UI). A waits until F finishes a thought sentence after `first_think_tokens` (`240`) tokens, or fires at `think_first_tokens` (`320`). This gate controls only when A starts; F keeps thinking up to `--max-think` (`8192`).
+- **Later mid-thought calls**: `pace_tokens=80` / `pace_max_tokens=128`, gated by playback watermark `tau_seconds=1.2 s` (`tau_auto` raises `tau` to measured decode + TTS lead time + `0.3 s`).
+- **Expanded `simple_turns` routing**: `think_mode="auto"` skips thinking for short confirmations and greetings in Chinese, English, and Japanese (`DEFAULT_SIMPLE_TURNS` in `tws/dual/config.py`); raw audio turns without a transcript always think. Pass `--no-thinking` on `realtime_server` to turn off thinking globally.
+- **Stage A+ 3-state boundary protection (`tws/dual/boundary.py`, `tws/dual/speak.py`)**: protects decimals (`3.14`), thousands (`3,000`), timestamps (`12:30`), URLs and cross-chunk domains (`http://`, `https://example.com`), line-start list numbers (`1.`), title vs. clause-ending abbreviations (`Dr. Smith` vs. `etc. The answer is B.`), ellipses, and balanced quotes, brackets, and Markdown spans, absorbing trailing closing quotes. Once audio has started (`sent > 0`), `_release()` prefers full sentence ends and holds comma splits until `≥16` characters accumulate (`first_min_segment_tokens=8`, `min_segment_tokens=16`, `emit_min_chars=8`).
 
 ### Barge-In & Interruption History
 
 When the caller barges in (`turn_start`) or cancels a response (`response.cancel`):
 
-1. **Immediate teardown**: unplayed browser AudioWorklet / playout audio, pending and in-flight TTS HTTP streams, active F/A SSE streams, and queued `outbox` text are aborted and discarded immediately (`0.4 ms` active abort on `vLLM-Omni`).
+1. **Immediate teardown**: unplayed browser AudioWorklet / playout audio, pending and in-flight TTS HTTP streams, active F/A SSE streams, and queued `outbox` text are aborted and dropped immediately.
 2. **History accounting (`tws/dual/live.py`, `tws/dual/realtime_session.py`, `tws/dual/turn.py`)**:
-   - **Unheard turn → dropped**: if interruption happened before any complete text was heard (`played == ""` / `said == ""`), no blank `assistant` turn is added to history.
-   - **Partially heard turn → kept with explicit marker**: only the heard prefix stays in history with `interrupted=True`, and `render_turns()` appends ` [interrupted by user]` (`INTERRUPTED_TAG`) to the model-facing context (kept out of UI transcripts).
-3. **Next turn stays think-while-speaking**: after a barge-in, the very next turn resumes normal dual-stream pacing.
+   - **Unheard turn**: if interruption happens before any complete text is heard (`played == ""` / `said == ""`), no blank `assistant` turn is added to history.
+   - **Partially heard turn**: only the heard prefix stays in history with `interrupted=True`, and `render_turns()` appends ` [interrupted by user]` (`INTERRUPTED_TAG`) to model-facing context (kept out of UI transcripts).
+3. **Next turn**: after a barge-in, the next turn resumes normal dual-stream pacing.
 
 ### TTS & Default Voice (`tws/dual/fish_tts.py`)
 
 - **`--tts server` (default)**: connects to a local OpenAI-compatible `s2-pro` `/v1/audio/speech` server (`--tts-url`, default `http://127.0.0.1:8091/v1`), reuses `../realtime/voices/agent.wav` (override with `--voice <wav>` and `--voice-text`), and resamples 44.1 kHz → 16 kHz via `soxr`.
-- **`--tts fish`**: connects to the hosted Fish Audio `/v1/tts` API (`s2-pro`, 16 kHz PCM; API key via `FISH_API_KEY`, `--tts-key-env`, or `--fish-key-file`). Pins default `FISH_VOICE = "faccba1a8ac54016bcfc02761285e67f"` (gentle Chinese/bilingual female voice from Fish Audio's public library) because omitting `reference_id` causes `s2-pro` to sample a random speaker per clause. Override with `--voice <reference_id>`.
+- **`--tts fish`**: connects to the hosted Fish Audio `/v1/tts` API (`s2-pro`, 16 kHz PCM; API key via `FISH_API_KEY`, `--tts-key-env`, or `--fish-key-file`). Pins default `FISH_VOICE = "faccba1a8ac54016bcfc02761285e67f"` (Chinese/bilingual female voice from Fish Audio's public library) because omitting `reference_id` causes `s2-pro` to sample a random speaker on each clause. Override with `--voice <reference_id>`.
 - **`--tts silent`**: paced silent PCM output (`realtime_server` and `demo`).
 
 ## Directory Structure
 
 ```
 think_while_speaking/
-├── assets/         # Vector SVG diagrams & 779-item benchmark figures (tws-timeline, tws-benchmark-table, tws-latency-accuracy)
+├── assets/         # Vector SVG diagrams & 3,306-item public benchmark figures (tws-timeline, tws-benchmark-table, tws-latency-accuracy)
+├── bench/          # Public HF dataset prep/loader (datasets.py), metrics/KV helpers (metrics.py), runner (run_public_suite.py), scorer (score_public_suite.py)
 ├── scripts/        # Figure regeneration script (gen_benchmark_figures.py)
 ├── requirements.txt
 ├── tws/
 │   ├── model/      # ModelAdapter, 16 kHz WAV helpers, OpenAIChatAdapter (/v1/chat/completions),
-│   │               # chat_format (Way A + enable_thinking=False), chat_stream (empty-reasoning & length guards), tools, MockAdapter
+│   │               # chat_format (Way A + enable_thinking=False + top_p/seed/usage), chat_stream, tools, MockAdapter
 │   ├── policy/     # Shared scheduling policy config (PolicyConfig, default.yaml)
 │   ├── runtime/    # Events, playback ledger, session abstraction, TurnTakingAdapter
-│   └── dual/       # DualTurn, Mind Pacing, Articulation (MPS v2+A2 opener, final_rescue), Stage A+ boundary.py,
-│                   # SpokenText/MathSpeech, DualEngine, ATDTurnTaking, EnergyVAD, LiveSession,
+│   └── dual/       # DualTurn, Mind Pacing (zh/en prompts), Articulation (MPS v2+A2 opener, final_rescue),
+│                   # Stage A+ boundary.py, SpokenText/MathSpeech, DualEngine, ATDTurnTaking, EnergyVAD, LiveSession,
 │                   # SpeechServerTTS / FishStreamTTS, FishStt, OpenAI Realtime server (realtime_*.py),
 │                   # Browser UI (web.py + web_cli.py + web.html), WAV CLI (demo.py)
-└── tests/          # 19 CPU unit & loopback integration tests (including speak_first, Stage A+, final_rescue, tool calling)
+└── tests/          # 20 CPU unit & loopback integration tests (including speak_first, Stage A+, final_rescue, tool calling, public bench harness)
 ```
 
 ## Quickstart (CPU, Immediately Runnable)
@@ -155,7 +197,7 @@ think_while_speaking/
 cd think_while_speaking
 pip install -r requirements.txt
 
-# 1. Run all 19 CPU tests (no GPU, no external servers required)
+# 1. Run all 20 CPU tests (no GPU, no external servers required)
 python -m pytest -q tests
 
 # 2. Offline dual-stream demo on CPU (MockAdapter + silent audio)
@@ -176,15 +218,14 @@ python -m tws.dual.realtime_server --mock --atd-url ws://127.0.0.1:9300/v1/atd/s
 Start the same three public model servers used by [`realtime/README.md`](../realtime/README.md).
 
 > [!IMPORTANT]
-> **vLLM-Omni parser pairing:** If you enable tool parsing (`--enable-auto-tool-choice --tool-call-parser qwen3_coder`), you **must** pair it with `--reasoning-parser qwen3` (and pass `--server-parses` to `realtime_server` / `web` / `demo`). Running `qwen3_coder` without `--reasoning-parser qwen3` causes `vLLM-Omni`'s streaming chat handler to silently strip `</think>` on requests with `tools`. Running with neither parser (raw mode, no `--server-parses`) also works cleanly.
+> **vLLM-Omni parser pairing:** If you enable tool parsing (`--enable-auto-tool-choice --tool-call-parser qwen3_coder`), pair it with `--reasoning-parser qwen3` and pass `--server-parses` to `realtime_server` / `web` / `demo` / `bench.run_public_suite`. Running `qwen3_coder` without `--reasoning-parser qwen3` causes `vLLM-Omni`'s streaming chat handler to drop `</think>` on requests with `tools`. Running with neither parser (raw mode, no `--server-parses`) also works.
 
 ```bash
 # Terminal 1: Thinker on public vLLM-Omni (from ../realtime)
-# Option 1 (recommended when using tools): paired reasoning + tool parsers (pass --server-parses to TWS client)
 cd ../realtime
 CUDA_VISIBLE_DEVICES=0 vllm serve fishaudio/realtime1-mini-thinker --omni \
   --deploy-config fish_omni_thinker.yaml \
-  --port 8000 --enable-prefix-caching \
+  --port 8000 --enable-prefix-caching --enable-prompt-tokens-details \
   --reasoning-parser qwen3 \
   --enable-auto-tool-choice --tool-call-parser qwen3_coder \
   --speculative-config '{"method": "mtp", "num_speculative_tokens": 3}'
@@ -203,7 +244,7 @@ Then launch any of the three Think-While-Speaking entrypoints from `think_while_
 cd ../think_while_speaking
 
 # Option A: OpenAI Realtime GA WebSocket server (ws://127.0.0.1:8795/v1/realtime, GET /health)
-# Add --first-segment speak_first for sub-400 ms MPS v2+A2 dynamic opening
+# Add --first-segment speak_first for sub-500 ms p90 dynamic opening
 python -m tws.dual.realtime_server \
   --thinker-url http://127.0.0.1:8000/v1 \
   --thinker-model fishaudio/realtime1-mini-thinker \
@@ -235,8 +276,9 @@ python -m tws.dual.demo \
 ```
 
 Useful flags:
-- `--first-segment {think_first,speak_first}` (all entrypoints, default `think_first`): chooses Think-First or MPS v2+A2 dynamic Speak-First (`web` can also toggle modes live in the browser UI).
+- `--first-segment {think_first,speak_first}` (all entrypoints, default `think_first`): selects Think-First or MPS v2+A2 dynamic Speak-First (`web` can also toggle modes live in the browser UI).
 - `--opener-max-tokens N` / `--opener-grace-tokens N` (all entrypoints, defaults `20` / `12`): soft target and punctuation grace window for dynamic `speak_first` openers.
+- `--temperature-f T` / `--temperature-a T` / `--top-p P` / `--seed N` (all entrypoints, optional): split sampling overrides for Formulation (F) and Articulation (A), matching the public benchmark protocol (`0.6 / 0.3 / 0.95 / 42`) when set.
 - `--instructions "..."` (`realtime_server` / `web`): overrides the default voice-only `system` prompt (pass `""` to omit it).
 - `--pace {240/320,120/160,80/120}` (`realtime_server`, default `240/320`): sets the first mid-thought A threshold (`web` switches presets live in the browser UI).
 - `--max-think N` (all entrypoints, default `8192`): maximum F thinking tokens per turn; `--no-thinking` (`realtime_server`) disables `<think>` globally.
@@ -250,15 +292,15 @@ Useful flags:
 ## Verification Scope & Known Limitations
 
 > [!IMPORTANT]
-> - **Verified on CPU loopback**: all 19 tests in `tests/` pass (scripted `/v1/chat/completions`, closed-think `enable_thinking=False`, `--reasoning-parser` / `--server-parses` empty-reasoning & `length` tool guards, Way A `continue_final_message` + `chat_template.jinja` normalization, MPS v2+A2 `speak_first` soft-cap/grace-window/`no_boundary`/`tool_suppressed`, one-shot `final_rescue` with structured & raw tool calls, Stage A+ punctuation boundaries, `input_audio` WAV encoding, loopback ATD, `/v1/realtime` draft/overlap/barge-in, `[interrupted by user]` + empty-turn drop history semantics, pinned `FISH_VOICE`, CLI + Web UI live mode toggle, browser `/ws` + `node --check`, and WAV replay).
+> - **Verified on CPU loopback**: all 20 tests in `tests/` pass, covering scripted `/v1/chat/completions`, closed-think `enable_thinking=False`, split F/A sampling (`f_temperature` / `a_temperature` / `top_p` / `seed`), bilingual (`zh` / `en`) control prompt selection, `--reasoning-parser` / `--server-parses` empty-reasoning and `length` tool guards, Way A `continue_final_message` normalization, MPS v2+A2 `speak_first` soft-cap / grace-window / `no_boundary` / `tool_suppressed`, one-shot `final_rescue` with structured and raw tool calls, Stage A+ punctuation boundaries, `input_audio` WAV encoding, loopback ATD, `/v1/realtime` draft/overlap/barge-in, `[interrupted by user]` + empty-turn drop history semantics, pinned `FISH_VOICE`, CLI + Web UI live mode toggle, browser `/ws` + `node --check`, WAV replay, and the offline `bench/` loopback runner/scorer (`client_kv_usage` bucketing and strict MMAR isolation).
 > - **Verified on live GPU (`fishaudio/realtime1-mini-thinker` on public `vLLM-Omni`)**:
->   - **779-item locked benchmark + 12-run full-duplex E2E** across all 5 modes (`Native`, `Think-First 240/120`, `Speak-First 240/120`) on 8× B200 with public `vLLM-Omni` (`MTP=3`, APC, `--reasoning-parser qwen3`, `--tool-call-parser qwen3_coder`);
->   - **Live real-time voice serving** on B200 (`vLLM-Omni` + `realtime/atd_server` + hosted Fish `s2-pro` TTS) verified across `/v1/realtime` audio E2E, concurrent F/A overlap, multi-step tool calling, mid-turn barge-in + next-turn TWS, live browser AudioWorklet UI sessions, 10-scenario barge-in history A/B test, and 50-question `system_prompt` trade-off check.
+>   - **3,306-item public benchmark suite (6 benchmarks × 4 modes)** on 8× B200 with public `vLLM-Omni` (`MTP=3`, APC, `--reasoning-parser qwen3`, `--tool-call-parser qwen3_coder`, official sampling `0.6 / 0.3 / 0.95`, `seed=42`, `max_think=8192`, default `240/320` gate). The benchmark results above come from the aligned `vLLM-Omni` evaluation pipeline under the same protocol; the standalone `bench/` package here has been verified via CPU loopback tests and real manifest loading.
+>   - **Live real-time voice serving** on B200 (`vLLM-Omni` + `realtime/atd_server` + hosted Fish `s2-pro` TTS) across `/v1/realtime` audio E2E, concurrent F/A overlap, multi-step tool calling, mid-turn barge-in + next-turn TWS, live browser AudioWorklet UI sessions, 10-scenario barge-in history A/B test, and 50-question `system_prompt` trade-off check.
 > - **Not yet verified / known limitations**:
 >   - Local self-hosted `sgl-omni` `s2-pro` TTS (`--tts server`) and `SGLang-Omni` as the Thinker backend have not yet been tested end-to-end on GPU with `think_while_speaking/` (validated via CPU loopback and protocol parity with `realtime/`).
 >   - The repository's `evals/duplex_interaction` and `evals/tau_voice` harnesses have not yet been run end-to-end against `tws.dual.realtime_server`.
->   - Because this runtime is training-free over an unmodified checkpoint, `Speak-First` trades 3.8–4.3 pp of 779-item accuracy (mainly on multi-choice audio `AudioMC-v2`) for sub-400 ms TTFA; base-model speech-recognition mistakes on very fast or clipped audio can also occur.
->   - Keep `--max-think` at or below `max_new_tokens` (handled automatically in all CLI entrypoints) so Formulation finishes in a single request without mid-`<think>` continuation.
+>   - Because the runtime runs training-free over an unmodified checkpoint, `Think-First` trades `-1.9 pp` on `Big-Bench Audio` for `2.6×` lower speech p90 latency, and `Speak-First` trades `-10.62 pp` on `AudioMC` and `-4.3 pp` on isolated `MMAR` for sub-500 ms p90 latency; base-model speech-recognition mistakes on very fast or clipped audio can also occur.
+>   - Keep `--max-think` at or below `max_new_tokens` (handled automatically in all CLI entrypoints) so Formulation finishes in one request without mid-`<think>` continuation.
 
 ## Tests
 

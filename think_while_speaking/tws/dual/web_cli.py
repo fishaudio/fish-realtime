@@ -44,6 +44,10 @@ def real_service(args):
                 "opener_max_tokens": getattr(args, "opener_max_tokens", 20),
                 "opener_grace_tokens": getattr(args, "opener_grace_tokens", 12),
                 "system_prompt": getattr(args, "instructions", ""),
+                "f_temperature": getattr(args, "temperature_f", None),
+                "a_temperature": getattr(args, "temperature_a", None),
+                "top_p": getattr(args, "top_p", None),
+                "seed": getattr(args, "seed", None),
             })
             speech = fish_tts.build_tts(args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text,
                                         args.tts_key_env, args.fish_key_file)
@@ -107,7 +111,12 @@ def parser() -> argparse.ArgumentParser:
                      ("--opener-grace-tokens", {"type": int, "default": 12}),
                      ("--turn-taking", {"choices": ["atd", "vad"], "default": "atd"}),
                      ("--atd-url", {"default": os.environ.get("ATD_URL", DEFAULT_ATD_URL)}),
-                     ("--max-think", {"type": int, "default": 8192}), ("--tts-key-env", {"default": "FISH_API_KEY"}),
+                     ("--max-think", {"type": int, "default": 8192}),
+                     ("--temperature-f", {"type": float, "default": None}),
+                     ("--temperature-a", {"type": float, "default": None}),
+                     ("--top-p", {"type": float, "default": None}),
+                     ("--seed", {"type": int, "default": None}),
+                     ("--tts-key-env", {"default": "FISH_API_KEY"}),
                      ("--tts", {"choices": ["server", "fish"], "default": "server"}),
                      ("--no-record", {"dest": "record", "action": "store_false"}), ("--out-root", {"default": OUT_ROOT}),
                      ("--host", {"default": "127.0.0.1"}), ("--port", {"type": int, "default": 8765})]:

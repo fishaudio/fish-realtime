@@ -45,7 +45,12 @@ def parser() -> argparse.ArgumentParser:
                      ("--thinker-url", {"default": os.environ.get("THINKER_URL", DEFAULT_THINKER_URL)}),
                      ("--thinker-model", {"default": os.environ.get("TWS_MODEL", DEFAULT_THINKER_MODEL)}),
                      ("--thinker-key-env", {"default": "THINKER_API_KEY"}), ("--tokenizer", {"default": ""}),
-                     ("--temperature", {"type": float, "default": 0.0}), ("--no-thinking", {"action": "store_true"}),
+                     ("--temperature", {"type": float, "default": 0.0}),
+                     ("--temperature-f", {"type": float, "default": None}),
+                     ("--temperature-a", {"type": float, "default": None}),
+                     ("--top-p", {"type": float, "default": None}),
+                     ("--seed", {"type": int, "default": None}),
+                     ("--no-thinking", {"action": "store_true"}),
                      ("--server-parses", {"action": "store_true"}),
                      ("--max-think", {"type": int, "default": 8192}),
                      ("--pace", {"choices": list(PACES), "default": "240/320"}),
@@ -111,7 +116,9 @@ async def _start(app: web.Application) -> None:
             cfg = load_dual(**{**ENGINE, "max_think_tokens": args.max_think, "first_think_tokens": need,
                                "think_first_tokens": cap, "first_segment": args.first_segment,
                                "opener_max_tokens": args.opener_max_tokens,
-                               "opener_grace_tokens": args.opener_grace_tokens, "temperature": args.temperature})
+                               "opener_grace_tokens": args.opener_grace_tokens, "temperature": args.temperature,
+                               "f_temperature": args.temperature_f, "a_temperature": args.temperature_a,
+                               "top_p": args.top_p, "seed": args.seed})
             tts = silent_speech(0.05) if args.tts == "silent" else build_tts(
                 args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text, args.tts_key_env, args.fish_key_file)
             if hasattr(tts, "close"):

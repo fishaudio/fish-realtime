@@ -107,7 +107,9 @@ def normalize_closed_assistant(open_assistant: str) -> str:
 
 def build_chat_payload(adapter, ids: Sequence[int], audio: Sequence[str],
                        temperature: float, max_tokens: int, tools: Sequence[dict] = (),
-                       server_parses: bool = False, turn_meta: dict[int, dict] | None = None) -> tuple[dict, bool]:
+                       server_parses: bool = False, turn_meta: dict[int, dict] | None = None,
+                       top_p: float | None = None, seed: int | None = None,
+                       stream_usage: bool = False) -> tuple[dict, bool]:
     """Convert ChatML token ids + ordered WAV base64 clips (+ optional tools/tool metadata) into
     a ``/v1/chat/completions`` payload.
 
@@ -189,11 +191,15 @@ def build_chat_payload(adapter, ids: Sequence[int], audio: Sequence[str],
         "messages": messages,
         "stream": True,
         "temperature": float(temperature),
-        "top_p": 1.0,
+        "top_p": 1.0 if top_p is None else float(top_p),
         "top_k": -1,
         "max_tokens": int(max_tokens),
         "skip_special_tokens": False,
     }
+    if seed is not None:
+        payload["seed"] = int(seed)
+    if stream_usage:
+        payload["stream_options"] = {"include_usage": True}
     if tools:
         payload["tools"] = list(tools)
         if not server_parses:

@@ -8,10 +8,10 @@
       .row-title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 14.5px; font-weight: 700; fill: #0F172A; }
       .row-sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 11.5px; font-weight: 500; fill: #64748B; }
       .lane-lbl { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #475569; letter-spacing: 0.02em; }
-      .bar-txt { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 12px; font-weight: 600; fill: #FFFFFF; }
-      .annot { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 11.5px; font-weight: 600; fill: #334155; }
-      .annot-muted { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 11px; font-weight: 500; fill: #64748B; }
-      .badge-txt { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 10.5px; font-weight: 700; }
+      .bar-txt { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 11.2px; font-weight: 600; fill: #FFFFFF; }
+      .annot { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 11.2px; font-weight: 600; fill: #334155; }
+      .annot-muted { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 10.8px; font-weight: 500; fill: #64748B; }
+      .badge-txt { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 10px; font-weight: 700; }
       .axis-txt { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 11px; font-weight: 600; fill: #64748B; }
       .arch-title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 13px; font-weight: 700; fill: #0F172A; }
       .arch-desc { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; font-size: 11.5px; font-weight: 500; fill: #475569; }
@@ -29,21 +29,21 @@
 
   <g transform="translate(32, 74)">
     <rect x="0" y="0" width="14" height="14" rx="4" fill="#3B5FB8"/>
-    <text class="annot" x="20" y="11">F: Continuous think stream (&lt;think&gt;)</text>
-    <rect x="248" y="0" width="14" height="14" rx="4" fill="#0F766E"/>
-    <text class="annot" x="268" y="11">A: Paced spoken clause + s2-pro / Fish TTS</text>
-    <rect x="536" y="0" width="14" height="14" rx="4" fill="#7C3AED"/>
-    <text class="annot" x="556" y="11">Dynamic MPS opener (no fixed script)</text>
-    <rect x="798" y="0" width="14" height="14" rx="4" fill="#FEF2F2" stroke="#FCA5A5"/>
-    <text class="annot" x="818" y="11">Silent wait (blocked audio)</text>
+    <text class="annot" x="20" y="11">F: Think stream (&lt;think&gt;)</text>
+    <rect x="234" y="0" width="14" height="14" rx="4" fill="#0F766E"/>
+    <text class="annot" x="254" y="11">A: Spoken clause + TTS</text>
+    <rect x="462" y="0" width="14" height="14" rx="4" fill="#7C3AED"/>
+    <text class="annot" x="482" y="11">Dynamic MPS opener (no fixed script)</text>
+    <rect x="782" y="0" width="14" height="14" rx="4" fill="#FEF2F2" stroke="#FCA5A5"/>
+    <text class="annot" x="802" y="11">Silent wait (blocked audio)</text>
   </g>
 
   <!-- ROW 1: NATIVE -->
   <rect class="panel" x="24" y="106" width="1092" height="100"/>
   <text class="row-title" x="42" y="136">1. Native</text>
-  <text class="row-sub" x="42" y="155">Think-Then-Speak · 1.35s / 3.05s</text>
-  <rect x="42" y="166" width="122" height="22" rx="11" fill="#F1F5F9" stroke="#CBD5E1"/>
-  <text class="badge-txt" x="103" y="181" text-anchor="middle" fill="#475569">Baseline · Serial</text>
+  <text class="row-sub" x="42" y="155">Think-Then-Speak · 1.22s / 4.91s</text>
+  <rect x="42" y="166" width="154" height="22" rx="11" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text class="badge-txt" x="119" y="181" text-anchor="middle" fill="#475569">Baseline · 1.65% Empty</text>
 
   <text class="lane-lbl" x="258" y="138" text-anchor="end">F (Think)</text>
   <text class="lane-lbl" x="258" y="180" text-anchor="end">A (Speak)</text>
@@ -52,7 +52,7 @@
   <text class="bar-txt" x="517" y="139" text-anchor="middle">Full reasoning inside &lt;think&gt; … &lt;/think&gt; (blocks audio output)</text>
 
   <rect x="272" y="163" width="490" height="28" rx="7" fill="#FEF2F2" stroke="#FCA5A5" stroke-dasharray="5 3"/>
-  <text class="annot" x="517" y="181" text-anchor="middle" fill="#B91C1C">Silent wait until &lt;/think&gt; closes (3.05s overall p90 · 6.74s on AudioMC-v2)</text>
+  <text class="annot" x="517" y="181" text-anchor="middle" fill="#B91C1C">Silent wait until &lt;/think&gt; closes (4.91s speech p90 · 9.75s on AudioMC)</text>
 
   <rect x="770" y="163" width="320" height="28" rx="7" fill="#0F766E"/>
   <text class="bar-txt" x="930" y="181" text-anchor="middle">Answer streams to s2-pro / Fish TTS</text>
@@ -61,15 +61,15 @@
   <!-- ROW 2: THINK-FIRST -->
   <rect class="panel" x="24" y="220" width="1092" height="114"/>
   <text class="row-title" x="42" y="250">2. Think-First</text>
-  <text class="row-sub" x="42" y="269">Default · 0.93s p50 / 1.29s p90</text>
+  <text class="row-sub" x="42" y="269">Default · 1.31s p50 / 1.92s p90</text>
   <rect x="42" y="280" width="144" height="22" rx="11" fill="#EFF6FF" stroke="#93C5FD"/>
-  <text class="badge-txt" x="114" y="295" text-anchor="middle" fill="#1D4ED8">Recommended · 72.78%</text>
+  <text class="badge-txt" x="114" y="295" text-anchor="middle" fill="#1D4ED8">2.6× p90 · 0% Empty</text>
 
   <text class="lane-lbl" x="258" y="252" text-anchor="end">F (Think)</text>
   <text class="lane-lbl" x="258" y="302" text-anchor="end">A (Speak)</text>
 
   <rect x="498" y="228" width="264" height="98" rx="8" fill="#ECFEFF" opacity="0.75"/>
-  <text class="annot-muted" x="630" y="324" text-anchor="middle" fill="#0F766E">Parallel think + speak overlap (Way A shared KV prefix)</text>
+  <text class="annot-muted" x="630" y="324" text-anchor="middle" fill="#0F766E">Parallel think + speak overlap (72.3% server KV hit)</text>
 
   <rect x="272" y="235" width="490" height="28" rx="7" fill="#3B5FB8"/>
   <text class="bar-txt" x="385" y="253" text-anchor="middle">240 / 320 tok gate (or 120/160)</text>
@@ -95,9 +95,9 @@
   <!-- ROW 3: SPEAK-FIRST -->
   <rect class="panel" x="24" y="348" width="1092" height="114"/>
   <text class="row-title" x="42" y="378">3. Speak-First</text>
-  <text class="row-sub" x="42" y="397">MPS v2 + A2 · 0.38s p50 / 0.53s p90</text>
-  <rect x="42" y="408" width="144" height="22" rx="11" fill="#F5F3FF" stroke="#C4B5FD"/>
-  <text class="badge-txt" x="114" y="423" text-anchor="middle" fill="#6D28D9">Sub-400ms · 0% Trunc</text>
+  <text class="row-sub" x="42" y="397">MPS v2 + A2 · 0.36s p50 / 0.50s p90</text>
+  <rect x="42" y="408" width="148" height="22" rx="11" fill="#F5F3FF" stroke="#C4B5FD"/>
+  <text class="badge-txt" x="116" y="423" text-anchor="middle" fill="#6D28D9">9.8× p90 · Sub-500ms</text>
 
   <text class="lane-lbl" x="258" y="380" text-anchor="end">F (Think)</text>
   <text class="lane-lbl" x="258" y="430" text-anchor="end">A (Speak)</text>
@@ -106,10 +106,10 @@
   <text class="annot-muted" x="530" y="452" text-anchor="middle" fill="#5B21B6">Parallel model-generated opener (20+12 tok, A2 guard) + paced articulation</text>
 
   <rect x="272" y="363" width="490" height="28" rx="7" fill="#3B5FB8"/>
-  <text class="bar-txt" x="517" y="381" text-anchor="middle">Formulation starts immediately at t = 0 in parallel with dynamic opener</text>
+  <text class="bar-txt" x="517" y="381" text-anchor="middle">Formulation starts at t = 0 in parallel with dynamic opener</text>
 
   <rect x="298" y="411" width="192" height="28" rx="7" fill="#7C3AED"/>
-  <text class="bar-txt" x="394" y="429" text-anchor="middle">Dynamic Opener (20+12 tok)</text>
+  <text class="bar-txt" x="394" y="429" text-anchor="middle">Dynamic Opener (20+12)</text>
 
   <path d="M 498 391 L 498 408" stroke="#0F766E" stroke-width="1.8" fill="none" marker-end="url(#arrow-teal)"/>
   <path d="M 630 391 L 630 408" stroke="#0F766E" stroke-width="1.8" fill="none" marker-end="url(#arrow-teal)"/>
@@ -126,10 +126,10 @@
 
   <!-- Time axis labels -->
   <text class="axis-txt" x="272" y="482" text-anchor="middle">0.0s (User ends)</text>
-  <text class="axis-txt" x="436" y="482" text-anchor="middle">~0.4s</text>
-  <text class="axis-txt" x="600" y="482" text-anchor="middle">~1.0s</text>
-  <text class="axis-txt" x="762" y="482" text-anchor="middle">~1.8s</text>
-  <text class="axis-txt" x="926" y="482" text-anchor="middle">~3.0s</text>
+  <text class="axis-txt" x="436" y="482" text-anchor="middle">~0.5s</text>
+  <text class="axis-txt" x="600" y="482" text-anchor="middle">~1.9s</text>
+  <text class="axis-txt" x="762" y="482" text-anchor="middle">~3.5s</text>
+  <text class="axis-txt" x="926" y="482" text-anchor="middle">~5.0s+</text>
   <text class="axis-txt" x="1084" y="482" text-anchor="end">Time →</text>
 
   <!-- Footer: Pure Fish Realtime Open-Source Stack -->

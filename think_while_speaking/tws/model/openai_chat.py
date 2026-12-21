@@ -42,18 +42,32 @@ class OpenAIChatSession:
 
     def __init__(self, adapter: "OpenAIChatAdapter", ids: list[int] | None = None,
                  audio: list[str] | None = None, tools: Sequence[dict] = (),
-                 server_parses: bool | None = None, turn_meta: dict[int, dict] | None = None) -> None:
+                 server_parses: bool | None = None, turn_meta: dict[int, dict] | None = None,
+                 top_p: float | None = None, seed: int | None = None,
+                 stream_usage: bool | None = None) -> None:
         self.adapter = adapter
         self.ids: list[int] = list(ids or [])
         self.audio: list[str] = list(audio or [])  # ordered base64 16 kHz WAV per audio_pad
         self.tools: list[dict] = list(tools)
         self.server_parses = adapter.server_parses if server_parses is None else server_parses
         self.turn_meta: dict[int, dict] = dict(turn_meta or {})
+        self.top_p = adapter.top_p if top_p is None else top_p
+        self.seed = adapter.seed if seed is None else seed
+        self.stream_usage = adapter.stream_usage if stream_usage is None else bool(stream_usage)
         self.allow_tools = False
         self.tool_calls: tuple[ToolCall, ...] = ()
         self._tool_blocked = False
         self.stream: ChatStream | None = None
         self.base = 0
+
+    def configure_sampling(self, top_p: float | None = None, seed: int | None = None,
+                           stream_usage: bool | None = None) -> None:
+        if top_p is not None:
+            self.top_p = float(top_p)
+        if seed is not None:
+            self.seed = int(seed)
+        if stream_usage is not None:
+            self.stream_usage = bool(stream_usage)
 
     @property
     def tool_blocked(self) -> bool:
@@ -77,7 +91,8 @@ class OpenAIChatSession:
         ids = list(self.ids) + list(extra_ids) if extra_ids else list(self.ids)
         return ChatStream(self.adapter, ids, list(self.audio), temperature,
                           max_new_tokens=max_new_tokens, tools=self.tools, server_parses=self.server_parses,
-                          turn_meta=self.turn_meta, allow_tools=self.allow_tools, raw_parser=raw_parser)
+                          turn_meta=self.turn_meta, allow_tools=self.allow_tools, raw_parser=raw_parser,
+                          top_p=self.top_p, seed=self.seed, stream_usage=self.stream_usage)
 
     @property
     def length(self) -> int: return len(self.ids)
@@ -178,7 +193,8 @@ class OpenAIChatSession:
             self.stream = None
 
     def fork(self) -> "OpenAIChatSession":
-        return OpenAIChatSession(self.adapter, self.ids, self.audio, self.tools, self.server_parses, self.turn_meta)
+        return OpenAIChatSession(self.adapter, self.ids, self.audio, self.tools, self.server_parses,
+                                 self.turn_meta, self.top_p, self.seed, self.stream_usage)
     def snapshot(self) -> "OpenAIChatSession": return self.fork()
     def clone(self) -> "OpenAIChatSession": return self.fork()
 
@@ -192,12 +208,14 @@ class OpenAIChatAdapter(ModelAdapter):
 
     def __init__(self, base_url: str, model: str = DEFAULT_THINKER_MODEL, text=None,
                  api_key: str = "", max_new_tokens: int = 8192, timeout: float = 120.0,
-                 server_parses: bool = False) -> None:
+                 server_parses: bool = False, top_p: float | None = None,
+                 seed: int | None = None, stream_usage: bool = False) -> None:
         if max_new_tokens < 1:
             raise ValueError("max_new_tokens must be positive")
         root = base_url.rstrip("/")
         self.chat_url = root if root.endswith("/chat/completions") else root + "/chat/completions"
         self.model, self.text, self.server_parses = model, text if text is not None else ByteText(), server_parses
+        self.top_p, self.seed, self.stream_usage = top_p, seed, bool(stream_usage)
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.max_new_tokens, self.timeout = max_new_tokens, timeout
         self.special, self.vocab_size = self.text.special, self.text.vocab_size
@@ -206,6 +224,7 @@ class OpenAIChatAdapter(ModelAdapter):
         self.token_to_id = getattr(self.text, "token_to_id", {})
         self.unused_ids = getattr(self.text, "unused_ids", ())
         self.streams_started = self.restarts = 0
+        self.usage_records: list[tuple[bool, dict]] = []
         self._closed = False
         self._lock = threading.Lock()
         self._http: aiohttp.ClientSession | None = None
@@ -296,6 +315,16 @@ class OpenAIChatAdapter(ModelAdapter):
         self._thread.join(timeout=5.0)
         if not self._loop.is_running() and not self._loop.is_closed():
             self._loop.close()
+
+    def record_usage(self, usage: dict, *, is_think: bool = False) -> None:
+        with self._lock:
+            self.usage_records.append((bool(is_think), dict(usage)))
+
+    def pop_usage(self) -> list[tuple[bool, dict]]:
+        with self._lock:
+            out = list(self.usage_records)
+            self.usage_records.clear()
+            return out
 
     def tokenize(self, text: str) -> list[int]: return self.text.tokenize(text)
     def detokenize(self, ids: Sequence[int]) -> str: return self.text.detokenize(ids)

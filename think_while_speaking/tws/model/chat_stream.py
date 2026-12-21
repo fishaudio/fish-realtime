@@ -26,21 +26,24 @@ class ChatStream:
     def __init__(self, adapter, ids: list[int], audio: list[str], temperature: float,
                  max_new_tokens: int | None = None, tools: Sequence[dict] = (), server_parses: bool = False,
                  turn_meta: dict[int, dict] | None = None, allow_tools: bool = False,
-                 raw_parser: RawToolParser | None = None) -> None:
+                 raw_parser: RawToolParser | None = None, top_p: float | None = None,
+                 seed: int | None = None, stream_usage: bool = False) -> None:
         self.adapter = adapter
         self.ids: list[int] = []
         self.tool_calls: tuple[ToolCall, ...] = ()
         self.tool_blocked = False
+        self.usage: dict | None = None
         self.finished = self._backend_done = self.length_cut = self.aborted = False
         self.ended_at: float | None = None
         self.error: str | None = None
         self._buf, self._saw_reasoning, self._closed_think = "", False, False
-        self._server_parses = bool(server_parses)
+        self._server_parses, self._stream_usage, self._flushed = bool(server_parses), bool(stream_usage), False
         self.cond, self._done_ev = threading.Condition(), threading.Event()
         self._task: asyncio.Task | None = None
         payload, self._is_think = build_chat_payload(
             adapter, ids, audio, temperature, max_new_tokens or adapter.max_new_tokens,
-            tools=tools, server_parses=server_parses, turn_meta=turn_meta)
+            tools=tools, server_parses=server_parses, turn_meta=turn_meta,
+            top_p=top_p, seed=seed, stream_usage=stream_usage)
         self._allow_tools = bool(allow_tools and tools and not self._is_think)
         self._block_tools = bool(tools and not allow_tools and not self._is_think)
         self._raw_tools = raw_parser if raw_parser is not None else (
@@ -131,13 +134,22 @@ class ChatStream:
         if not data_bytes:
             return
         if data_bytes == b"[DONE]":
-            self._flush_tail(finish_reason="stop", stop_reason=None)
+            if not self._flushed:
+                self._flush_tail(finish_reason="stop", stop_reason=None)
+                self._flushed = True
             self._backend_done = True
             return
         d = json.loads(data_bytes)
         if d.get("error"):
             self._backend_done = True
             raise RuntimeError(str(d["error"])[:500])
+        if isinstance(d.get("usage"), dict):
+            self.usage = dict(d["usage"])
+            if hasattr(self.adapter, "record_usage"):
+                self.adapter.record_usage(self.usage, is_think=self._is_think)
+            if self._flushed:
+                self._backend_done = True
+                return
         for choice in d.get("choices") or ():
             delta = choice.get("delta") or {}
             self._push_delta(delta)
@@ -148,8 +160,11 @@ class ChatStream:
                 if fr == "abort":
                     self._backend_done = True
                     raise RuntimeError(f"backend aborted generation: {choice.get('stop_reason') or d}")
-                self._flush_tail(finish_reason=fr, stop_reason=choice.get("stop_reason"))
-                self._backend_done = True
+                if not self._flushed:
+                    self._flush_tail(finish_reason=fr, stop_reason=choice.get("stop_reason"))
+                    self._flushed = True
+                if not (self._stream_usage and self.usage is None):
+                    self._backend_done = True
                 return
 
     def _push_delta(self, delta: dict) -> None:

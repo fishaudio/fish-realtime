@@ -73,13 +73,29 @@ class DualConfig:
     opener_grace_tokens: int = 12  # extra grace window after soft target to finish a safe sentence/clause boundary
     system_prompt: str = ""  # none: F sees no speaking rules; A gets them in its fork (``dual.pace``)
     temperature: float = 0.0
+    f_temperature: float | None = None  # optional Formulation sampling temperature override (None -> temperature)
+    a_temperature: float | None = None  # optional Articulation sampling temperature override (None -> temperature)
+    top_p: float | None = None  # optional nucleus sampling top_p (None -> 1.0)
+    seed: int | None = None  # optional reproducible seed forwarded to OpenAI-compatible serving
     hold_chars: int = 48  # spoken-text processor: longest text held for a closing delimiter
+
+    def f_temp(self) -> float:
+        return self.temperature if self.f_temperature is None else self.f_temperature
+
+    def a_temp(self) -> float:
+        return self.temperature if self.a_temperature is None else self.a_temperature
 
     def validate(self) -> "DualConfig":
         if self.think_mode not in THINK_MODES:
             raise ValueError(f"think_mode must be one of {THINK_MODES}, got {self.think_mode!r}")
         if self.joint not in JOINT_MODES:
             raise ValueError(f"joint must be one of {JOINT_MODES}, got {self.joint!r}")
+        for name in ("temperature", "f_temperature", "a_temperature"):
+            val = getattr(self, name)
+            if val is not None and (isinstance(val, bool) or val < 0):
+                raise ValueError(f"{name} must not be negative")
+        if self.top_p is not None and (isinstance(self.top_p, bool) or not (0.0 < self.top_p <= 1.0)):
+            raise ValueError("top_p must be in (0, 1]")
         if self.tau_seconds < 0 or self.tau_margin < 0:
             raise ValueError("tau_seconds and tau_margin must not be negative")
         if self.opener_grace_tokens < 0:
