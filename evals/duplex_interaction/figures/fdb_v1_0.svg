@@ -42,15 +42,15 @@
 <text x="283.4" y="297.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MiniCPM-o 4.5<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M291.4,286.0 L307.2,286.0 Q311.2,286.0 311.2,290.0 L311.2,296.0 Q311.2,300.0 307.2,300.0 L291.4,300.0 Z" fill="#7a8699"/>
 <text x="317.2" y="297.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.080</text>
-<text x="283.4" y="319.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<text x="283.4" y="319.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">DuplexCascade<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M291.4,308.0 L314.3,308.0 Q318.3,308.0 318.3,312.0 L318.3,318.0 Q318.3,322.0 314.3,322.0 L291.4,322.0 Z" fill="#7a8699"/>
 <text x="324.3" y="319.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.109</text>
-<text x="283.4" y="341.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">DuplexCascade<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M291.4,330.0 L314.3,330.0 Q318.3,330.0 318.3,334.0 L318.3,340.0 Q318.3,344.0 314.3,344.0 L291.4,344.0 Z" fill="#7a8699"/>
-<text x="324.3" y="341.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.109</text>
-<text x="283.4" y="363.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">VoiceChat 11B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M291.4,352.0 L318.0,352.0 Q322.0,352.0 322.0,356.0 L322.0,362.0 Q322.0,366.0 318.0,366.0 L291.4,366.0 Z" fill="#7a8699"/>
-<text x="328.0" y="363.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.124</text>
+<text x="283.4" y="341.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">VoiceChat 11B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M291.4,330.0 L318.0,330.0 Q322.0,330.0 322.0,334.0 L322.0,340.0 Q322.0,344.0 318.0,344.0 L291.4,344.0 Z" fill="#7a8699"/>
+<text x="328.0" y="341.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.124</text>
+<text x="283.4" y="363.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<path d="M291.4,352.0 L321.7,352.0 Q325.7,352.0 325.7,356.0 L325.7,362.0 Q325.7,366.0 321.7,366.0 L291.4,366.0 Z" fill="#7a8699"/>
+<text x="331.7" y="363.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.139</text>
 <text x="283.4" y="385.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">AmphionLive-1.0-9B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M291.4,374.0 L323.4,374.0 Q327.4,374.0 327.4,378.0 L327.4,384.0 Q327.4,388.0 323.4,388.0 L291.4,388.0 Z" fill="#7a8699"/>
 <text x="333.4" y="385.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.146</text>
@@ -110,15 +110,15 @@
 <text x="887.4" y="363.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">PersonaPlex-RL<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M895.4,352.0 L967.9,352.0 Q971.9,352.0 971.9,356.0 L971.9,362.0 Q971.9,366.0 967.9,366.0 L895.4,366.0 Z" fill="#7a8699"/>
 <text x="977.9" y="363.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.310</text>
-<text x="887.4" y="385.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
-<path d="M895.4,374.0 L974.8,374.0 Q978.8,374.0 978.8,378.0 L978.8,384.0 Q978.8,388.0 974.8,388.0 L895.4,388.0 Z" fill="#7a8699"/>
-<text x="984.8" y="385.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.338</text>
-<text x="887.4" y="407.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">PersonaPlex 7B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,396.0 L976.0,396.0 Q980.0,396.0 980.0,400.0 L980.0,406.0 Q980.0,410.0 976.0,410.0 L895.4,410.0 Z" fill="#7a8699"/>
-<text x="986.0" y="407.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.343</text>
-<text x="887.4" y="429.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">VoiceChat 11B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,418.0 L982.7,418.0 Q986.7,418.0 986.7,422.0 L986.7,428.0 Q986.7,432.0 982.7,432.0 L895.4,432.0 Z" fill="#7a8699"/>
-<text x="992.7" y="429.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.370</text>
+<text x="887.4" y="385.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">PersonaPlex 7B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,374.0 L976.0,374.0 Q980.0,374.0 980.0,378.0 L980.0,384.0 Q980.0,388.0 976.0,388.0 L895.4,388.0 Z" fill="#7a8699"/>
+<text x="986.0" y="385.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.343</text>
+<text x="887.4" y="407.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">VoiceChat 11B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,396.0 L982.7,396.0 Q986.7,396.0 986.7,400.0 L986.7,406.0 Q986.7,410.0 982.7,410.0 L895.4,410.0 Z" fill="#7a8699"/>
+<text x="992.7" y="407.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.370</text>
+<text x="887.4" y="429.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<path d="M895.4,418.0 L988.6,418.0 Q992.6,418.0 992.6,422.0 L992.6,428.0 Q992.6,432.0 988.6,432.0 L895.4,432.0 Z" fill="#7a8699"/>
+<text x="998.6" y="429.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.394</text>
 <text x="887.4" y="451.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Moshika-RL<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M895.4,440.0 L990.8,440.0 Q994.8,440.0 994.8,444.0 L994.8,450.0 Q994.8,454.0 990.8,454.0 L895.4,454.0 Z" fill="#7a8699"/>
 <text x="1000.8" y="451.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.403</text>
@@ -154,8 +154,8 @@
 <path d="M291.4,686.0 L293.7,686.0 Q295.9,686.0 295.9,688.2 L295.9,697.8 Q295.9,700.0 293.7,700.0 L291.4,700.0 Z" fill="#008a17"/>
 <text x="301.9" y="697.0" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.018</text>
 <text x="283.4" y="719.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
-<path d="M291.4,708.0 L309.9,708.0 Q313.9,708.0 313.9,712.0 L313.9,718.0 Q313.9,722.0 309.9,722.0 L291.4,722.0 Z" fill="#7a8699"/>
-<text x="319.9" y="719.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.091</text>
+<path d="M291.4,708.0 L305.4,708.0 Q309.4,708.0 309.4,712.0 L309.4,718.0 Q309.4,722.0 305.4,722.0 L291.4,722.0 Z" fill="#7a8699"/>
+<text x="315.4" y="719.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.073</text>
 <text x="283.4" y="741.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Moshika-RL<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M291.4,730.0 L309.9,730.0 Q313.9,730.0 313.9,734.0 L313.9,740.0 Q313.9,744.0 309.9,744.0 L291.4,744.0 Z" fill="#7a8699"/>
 <text x="319.9" y="741.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.091</text>
@@ -207,15 +207,15 @@
 <text x="887.4" y="675.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MiniCPM-o 4.5<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M895.4,664.0 L933.4,664.0 Q937.4,664.0 937.4,668.0 L937.4,674.0 Q937.4,678.0 933.4,678.0 L895.4,678.0 Z" fill="#7a8699"/>
 <text x="943.4" y="675.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.034</text>
-<text x="887.4" y="697.0" font-size="12" font-weight="bold" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> (API)</tspan></text>
-<path d="M895.4,686.0 L927.2,686.0 Q931.2,686.0 931.2,690.0 L931.2,696.0 Q931.2,700.0 927.2,700.0 L895.4,700.0 Z" fill="#008a17"/>
-<text x="937.2" y="697.0" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.029</text>
-<text x="887.4" y="719.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">AmphionLive-1.0-9B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,708.0 L923.5,708.0 Q927.5,708.0 927.5,712.0 L927.5,718.0 Q927.5,722.0 923.5,722.0 L895.4,722.0 Z" fill="#7a8699"/>
-<text x="933.5" y="719.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.026</text>
-<text x="887.4" y="741.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
-<path d="M895.4,730.0 L917.3,730.0 Q921.3,730.0 921.3,734.0 L921.3,740.0 Q921.3,744.0 917.3,744.0 L895.4,744.0 Z" fill="#7a8699"/>
-<text x="927.3" y="741.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.021</text>
+<text x="887.4" y="697.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<path d="M895.4,686.0 L929.7,686.0 Q933.7,686.0 933.7,690.0 L933.7,696.0 Q933.7,700.0 929.7,700.0 L895.4,700.0 Z" fill="#7a8699"/>
+<text x="939.7" y="697.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.031</text>
+<text x="887.4" y="719.0" font-size="12" font-weight="bold" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> (API)</tspan></text>
+<path d="M895.4,708.0 L927.2,708.0 Q931.2,708.0 931.2,712.0 L931.2,718.0 Q931.2,722.0 927.2,722.0 L895.4,722.0 Z" fill="#008a17"/>
+<text x="937.2" y="719.0" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.029</text>
+<text x="887.4" y="741.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">AmphionLive-1.0-9B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,730.0 L923.5,730.0 Q927.5,730.0 927.5,734.0 L927.5,740.0 Q927.5,744.0 923.5,744.0 L895.4,744.0 Z" fill="#7a8699"/>
+<text x="933.5" y="741.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.026</text>
 <text x="887.4" y="763.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">DuplexCascade<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M895.4,752.0 L914.9,752.0 Q918.9,752.0 918.9,756.0 L918.9,762.0 Q918.9,766.0 914.9,766.0 L895.4,766.0 Z" fill="#7a8699"/>
 <text x="924.9" y="763.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.019</text>
@@ -264,15 +264,15 @@
 <text x="283.4" y="1097.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MiniCPM-o 4.5<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M291.4,1086.0 L480.2,1086.0 Q484.2,1086.0 484.2,1090.0 L484.2,1096.0 Q484.2,1100.0 480.2,1100.0 L291.4,1100.0 Z" fill="#7a8699"/>
 <text x="490.2" y="1097.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.782</text>
-<text x="283.4" y="1119.0" font-size="12" font-weight="bold" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> (API)</tspan></text>
-<path d="M291.4,1108.0 L504.9,1108.0 Q508.9,1108.0 508.9,1112.0 L508.9,1118.0 Q508.9,1122.0 504.9,1122.0 L291.4,1122.0 Z" fill="#008a17"/>
-<text x="514.9" y="1119.0" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.882</text>
-<text x="283.4" y="1141.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">AmphionLive-1.0-9B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M291.4,1130.0 L505.4,1130.0 Q509.4,1130.0 509.4,1134.0 L509.4,1140.0 Q509.4,1144.0 505.4,1144.0 L291.4,1144.0 Z" fill="#7a8699"/>
-<text x="515.4" y="1141.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.884</text>
-<text x="283.4" y="1163.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
-<path d="M291.4,1152.0 L511.8,1152.0 Q515.8,1152.0 515.8,1156.0 L515.8,1162.0 Q515.8,1166.0 511.8,1166.0 L291.4,1166.0 Z" fill="#7a8699"/>
-<text x="521.8" y="1163.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.910</text>
+<text x="283.4" y="1119.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<path d="M291.4,1108.0 L503.4,1108.0 Q507.4,1108.0 507.4,1112.0 L507.4,1118.0 Q507.4,1122.0 503.4,1122.0 L291.4,1122.0 Z" fill="#7a8699"/>
+<text x="513.4" y="1119.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.876</text>
+<text x="283.4" y="1141.0" font-size="12" font-weight="bold" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> (API)</tspan></text>
+<path d="M291.4,1130.0 L504.9,1130.0 Q508.9,1130.0 508.9,1134.0 L508.9,1140.0 Q508.9,1144.0 504.9,1144.0 L291.4,1144.0 Z" fill="#008a17"/>
+<text x="514.9" y="1141.0" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.882</text>
+<text x="283.4" y="1163.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">AmphionLive-1.0-9B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M291.4,1152.0 L505.4,1152.0 Q509.4,1152.0 509.4,1156.0 L509.4,1162.0 Q509.4,1166.0 505.4,1166.0 L291.4,1166.0 Z" fill="#7a8699"/>
+<text x="515.4" y="1163.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.884</text>
 <text x="283.4" y="1185.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MOSS-Live-1.1<tspan dy="-4.8" font-size="8.4">C</tspan></text>
 <path d="M291.4,1174.0 L512.8,1174.0 Q516.8,1174.0 516.8,1178.0 L516.8,1184.0 Q516.8,1188.0 512.8,1188.0 L291.4,1188.0 Z" fill="#7a8699"/>
 <text x="522.8" y="1185.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.914</text>
@@ -332,21 +332,21 @@
 <text x="887.4" y="1163.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Moshika-RL<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M895.4,1152.0 L1125.7,1152.0 Q1129.7,1152.0 1129.7,1156.0 L1129.7,1162.0 Q1129.7,1166.0 1125.7,1166.0 L895.4,1166.0 Z" fill="#7a8699"/>
 <text x="1135.7" y="1163.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.950</text>
-<text x="887.4" y="1185.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">VoiceChat 11B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,1174.0 L1117.3,1174.0 Q1121.3,1174.0 1121.3,1178.0 L1121.3,1184.0 Q1121.3,1188.0 1117.3,1188.0 L895.4,1188.0 Z" fill="#7a8699"/>
-<text x="1127.3" y="1185.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.916</text>
-<text x="887.4" y="1207.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">AmphionLive-1.0-9B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,1196.0 L1115.3,1196.0 Q1119.3,1196.0 1119.3,1200.0 L1119.3,1206.0 Q1119.3,1210.0 1115.3,1210.0 L895.4,1210.0 Z" fill="#7a8699"/>
-<text x="1125.3" y="1207.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.908</text>
-<text x="887.4" y="1229.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Realtime-Venus-Audio<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,1218.0 L1098.6,1218.0 Q1102.6,1218.0 1102.6,1222.0 L1102.6,1228.0 Q1102.6,1232.0 1098.6,1232.0 L895.4,1232.0 Z" fill="#7a8699"/>
-<text x="1108.6" y="1229.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.840</text>
-<text x="887.4" y="1251.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MOSS-Live-1.1<tspan dy="-4.8" font-size="8.4">C</tspan></text>
-<path d="M895.4,1240.0 L1094.6,1240.0 Q1098.6,1240.0 1098.6,1244.0 L1098.6,1250.0 Q1098.6,1254.0 1094.6,1254.0 L895.4,1254.0 Z" fill="#7a8699"/>
-<text x="1104.6" y="1251.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.824</text>
-<text x="887.4" y="1273.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
-<path d="M895.4,1262.0 L1086.2,1262.0 Q1090.2,1262.0 1090.2,1266.0 L1090.2,1272.0 Q1090.2,1276.0 1086.2,1276.0 L895.4,1276.0 Z" fill="#7a8699"/>
-<text x="1096.2" y="1273.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.790</text>
+<text x="887.4" y="1185.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<path d="M895.4,1174.0 L1123.5,1174.0 Q1127.5,1174.0 1127.5,1178.0 L1127.5,1184.0 Q1127.5,1188.0 1123.5,1188.0 L895.4,1188.0 Z" fill="#7a8699"/>
+<text x="1133.5" y="1185.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.941</text>
+<text x="887.4" y="1207.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">VoiceChat 11B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,1196.0 L1117.3,1196.0 Q1121.3,1196.0 1121.3,1200.0 L1121.3,1206.0 Q1121.3,1210.0 1117.3,1210.0 L895.4,1210.0 Z" fill="#7a8699"/>
+<text x="1127.3" y="1207.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.916</text>
+<text x="887.4" y="1229.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">AmphionLive-1.0-9B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,1218.0 L1115.3,1218.0 Q1119.3,1218.0 1119.3,1222.0 L1119.3,1228.0 Q1119.3,1232.0 1115.3,1232.0 L895.4,1232.0 Z" fill="#7a8699"/>
+<text x="1125.3" y="1229.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.908</text>
+<text x="887.4" y="1251.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Realtime-Venus-Audio<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,1240.0 L1098.6,1240.0 Q1102.6,1240.0 1102.6,1244.0 L1102.6,1250.0 Q1102.6,1254.0 1098.6,1254.0 L895.4,1254.0 Z" fill="#7a8699"/>
+<text x="1108.6" y="1251.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.840</text>
+<text x="887.4" y="1273.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MOSS-Live-1.1<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<path d="M895.4,1262.0 L1094.6,1262.0 Q1098.6,1262.0 1098.6,1266.0 L1098.6,1272.0 Q1098.6,1276.0 1094.6,1276.0 L895.4,1276.0 Z" fill="#7a8699"/>
+<text x="1104.6" y="1273.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.824</text>
 <text x="887.4" y="1295.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">DuplexCascade<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M895.4,1284.0 L1082.0,1284.0 Q1086.0,1284.0 1086.0,1288.0 L1086.0,1294.0 Q1086.0,1298.0 1082.0,1298.0 L895.4,1298.0 Z" fill="#7a8699"/>
 <text x="1092.0" y="1295.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.773</text>
@@ -372,8 +372,8 @@
 <path d="M291.4,1442.0 L322.0,1442.0 Q326.0,1442.0 326.0,1446.0 L326.0,1452.0 Q326.0,1456.0 322.0,1456.0 L291.4,1456.0 Z" fill="#7a8699"/>
 <text x="332.0" y="1453.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.28</text>
 <text x="283.4" y="1475.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
-<path d="M291.4,1464.0 L330.6,1464.0 Q334.6,1464.0 334.6,1468.0 L334.6,1474.0 Q334.6,1478.0 330.6,1478.0 L291.4,1478.0 Z" fill="#7a8699"/>
-<text x="340.6" y="1475.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.35</text>
+<path d="M291.4,1464.0 L333.1,1464.0 Q337.1,1464.0 337.1,1468.0 L337.1,1474.0 Q337.1,1478.0 333.1,1478.0 L291.4,1478.0 Z" fill="#7a8699"/>
+<text x="343.1" y="1475.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.37</text>
 <text x="283.4" y="1497.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">VoiceChat 11B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M291.4,1486.0 L340.5,1486.0 Q344.5,1486.0 344.5,1490.0 L344.5,1496.0 Q344.5,1500.0 340.5,1500.0 L291.4,1500.0 Z" fill="#7a8699"/>
 <text x="350.5" y="1497.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.43</text>
@@ -427,45 +427,45 @@
 <text x="887.4" y="1431.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">GPT-Realtime 2.1<tspan dy="-4.8" font-size="8.4">C</tspan></text>
 <path d="M895.4,1420.0 L1138.0,1420.0 Q1142.0,1420.0 1142.0,1424.0 L1142.0,1430.0 Q1142.0,1434.0 1138.0,1434.0 L895.4,1434.0 Z" fill="#7a8699"/>
 <text x="1148.0" y="1431.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">1.000</text>
-<text x="887.4" y="1453.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Sophon v2 29B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="887.4" y="1453.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
 <path d="M895.4,1442.0 L1138.0,1442.0 Q1142.0,1442.0 1142.0,1446.0 L1142.0,1452.0 Q1142.0,1456.0 1138.0,1456.0 L895.4,1456.0 Z" fill="#7a8699"/>
 <text x="1148.0" y="1453.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">1.000</text>
-<text x="887.4" y="1475.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Moshika-RL<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="887.4" y="1475.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Sophon v2 29B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M895.4,1464.0 L1138.0,1464.0 Q1142.0,1464.0 1142.0,1468.0 L1142.0,1474.0 Q1142.0,1478.0 1138.0,1478.0 L895.4,1478.0 Z" fill="#7a8699"/>
 <text x="1148.0" y="1475.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">1.000</text>
-<text x="887.4" y="1497.0" font-size="12" font-weight="bold" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini-ATD<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8">*</tspan></text>
-<path d="M895.4,1486.0 L1136.8,1486.0 Q1140.8,1486.0 1140.8,1490.0 L1140.8,1496.0 Q1140.8,1500.0 1136.8,1500.0 L895.4,1500.0 Z" fill="#008a17"/>
-<text x="1146.8" y="1497.0" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.995</text>
-<text x="887.4" y="1519.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">VoiceChat 11B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,1508.0 L1136.8,1508.0 Q1140.8,1508.0 1140.8,1512.0 L1140.8,1518.0 Q1140.8,1522.0 1136.8,1522.0 L895.4,1522.0 Z" fill="#7a8699"/>
-<text x="1146.8" y="1519.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.995</text>
-<text x="887.4" y="1541.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">PersonaPlex-RL<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,1530.0 L1135.5,1530.0 Q1139.5,1530.0 1139.5,1534.0 L1139.5,1540.0 Q1139.5,1544.0 1135.5,1544.0 L895.4,1544.0 Z" fill="#7a8699"/>
-<text x="1145.5" y="1541.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.990</text>
-<text x="887.4" y="1563.0" font-size="12" font-weight="bold" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> (API)</tspan></text>
-<path d="M895.4,1552.0 L1134.3,1552.0 Q1138.3,1552.0 1138.3,1556.0 L1138.3,1562.0 Q1138.3,1566.0 1134.3,1566.0 L895.4,1566.0 Z" fill="#008a17"/>
-<text x="1144.3" y="1563.0" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.985</text>
-<text x="887.4" y="1585.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MOSS-Live-1.1<tspan dy="-4.8" font-size="8.4">C</tspan></text>
-<path d="M895.4,1574.0 L1131.8,1574.0 Q1135.8,1574.0 1135.8,1578.0 L1135.8,1584.0 Q1135.8,1588.0 1131.8,1588.0 L895.4,1588.0 Z" fill="#7a8699"/>
-<text x="1141.8" y="1585.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.975</text>
-<text x="887.4" y="1607.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">AmphionLive-1.0-9B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,1596.0 L1130.6,1596.0 Q1134.6,1596.0 1134.6,1600.0 L1134.6,1606.0 Q1134.6,1610.0 1130.6,1610.0 L895.4,1610.0 Z" fill="#7a8699"/>
-<text x="1140.6" y="1607.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.970</text>
-<text x="887.4" y="1629.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">DuplexCascade<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,1618.0 L1128.1,1618.0 Q1132.1,1618.0 1132.1,1622.0 L1132.1,1628.0 Q1132.1,1632.0 1128.1,1632.0 L895.4,1632.0 Z" fill="#7a8699"/>
-<text x="1138.1" y="1629.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.960</text>
-<text x="887.4" y="1651.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Realtime-Venus-Audio<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<text x="887.4" y="1497.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Moshika-RL<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,1486.0 L1138.0,1486.0 Q1142.0,1486.0 1142.0,1490.0 L1142.0,1496.0 Q1142.0,1500.0 1138.0,1500.0 L895.4,1500.0 Z" fill="#7a8699"/>
+<text x="1148.0" y="1497.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">1.000</text>
+<text x="887.4" y="1519.0" font-size="12" font-weight="bold" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini-ATD<tspan dy="-4.8" font-size="8.4">O</tspan><tspan dy="4.8">*</tspan></text>
+<path d="M895.4,1508.0 L1136.8,1508.0 Q1140.8,1508.0 1140.8,1512.0 L1140.8,1518.0 Q1140.8,1522.0 1136.8,1522.0 L895.4,1522.0 Z" fill="#008a17"/>
+<text x="1146.8" y="1519.0" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.995</text>
+<text x="887.4" y="1541.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">VoiceChat 11B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,1530.0 L1136.8,1530.0 Q1140.8,1530.0 1140.8,1534.0 L1140.8,1540.0 Q1140.8,1544.0 1136.8,1544.0 L895.4,1544.0 Z" fill="#7a8699"/>
+<text x="1146.8" y="1541.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.995</text>
+<text x="887.4" y="1563.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">PersonaPlex-RL<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,1552.0 L1135.5,1552.0 Q1139.5,1552.0 1139.5,1556.0 L1139.5,1562.0 Q1139.5,1566.0 1135.5,1566.0 L895.4,1566.0 Z" fill="#7a8699"/>
+<text x="1145.5" y="1563.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.990</text>
+<text x="887.4" y="1585.0" font-size="12" font-weight="bold" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Fish Audio Realtime1-Mini<tspan dy="-4.8" font-size="8.4">C</tspan><tspan dy="4.8"> (API)</tspan></text>
+<path d="M895.4,1574.0 L1134.3,1574.0 Q1138.3,1574.0 1138.3,1578.0 L1138.3,1584.0 Q1138.3,1588.0 1134.3,1588.0 L895.4,1588.0 Z" fill="#008a17"/>
+<text x="1144.3" y="1585.0" font-size="12" font-weight="bold" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.985</text>
+<text x="887.4" y="1607.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MOSS-Live-1.1<tspan dy="-4.8" font-size="8.4">C</tspan></text>
+<path d="M895.4,1596.0 L1131.8,1596.0 Q1135.8,1596.0 1135.8,1600.0 L1135.8,1606.0 Q1135.8,1610.0 1131.8,1610.0 L895.4,1610.0 Z" fill="#7a8699"/>
+<text x="1141.8" y="1607.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.975</text>
+<text x="887.4" y="1629.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">AmphionLive-1.0-9B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,1618.0 L1130.6,1618.0 Q1134.6,1618.0 1134.6,1622.0 L1134.6,1628.0 Q1134.6,1632.0 1130.6,1632.0 L895.4,1632.0 Z" fill="#7a8699"/>
+<text x="1140.6" y="1629.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.970</text>
+<text x="887.4" y="1651.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">DuplexCascade<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M895.4,1640.0 L1128.1,1640.0 Q1132.1,1640.0 1132.1,1644.0 L1132.1,1650.0 Q1132.1,1654.0 1128.1,1654.0 L895.4,1654.0 Z" fill="#7a8699"/>
 <text x="1138.1" y="1651.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.960</text>
-<text x="887.4" y="1673.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">PersonaPlex 7B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,1662.0 L1124.4,1662.0 Q1128.4,1662.0 1128.4,1666.0 L1128.4,1672.0 Q1128.4,1676.0 1124.4,1676.0 L895.4,1676.0 Z" fill="#7a8699"/>
-<text x="1134.4" y="1673.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.945</text>
-<text x="887.4" y="1695.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MiniCPM-o 4.5<tspan dy="-4.8" font-size="8.4">O</tspan></text>
-<path d="M895.4,1684.0 L1123.2,1684.0 Q1127.2,1684.0 1127.2,1688.0 L1127.2,1694.0 Q1127.2,1698.0 1123.2,1698.0 L895.4,1698.0 Z" fill="#7a8699"/>
-<text x="1133.2" y="1695.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.940</text>
-<text x="887.4" y="1717.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
-<path d="M895.4,1706.0 L1119.5,1706.0 Q1123.5,1706.0 1123.5,1710.0 L1123.5,1716.0 Q1123.5,1720.0 1119.5,1720.0 L895.4,1720.0 Z" fill="#7a8699"/>
-<text x="1129.5" y="1717.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.925</text>
+<text x="887.4" y="1673.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Realtime-Venus-Audio<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,1662.0 L1128.1,1662.0 Q1132.1,1662.0 1132.1,1666.0 L1132.1,1672.0 Q1132.1,1676.0 1128.1,1676.0 L895.4,1676.0 Z" fill="#7a8699"/>
+<text x="1138.1" y="1673.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.960</text>
+<text x="887.4" y="1695.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">PersonaPlex 7B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,1684.0 L1124.4,1684.0 Q1128.4,1684.0 1128.4,1688.0 L1128.4,1694.0 Q1128.4,1698.0 1124.4,1698.0 L895.4,1698.0 Z" fill="#7a8699"/>
+<text x="1134.4" y="1695.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.945</text>
+<text x="887.4" y="1717.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">MiniCPM-o 4.5<tspan dy="-4.8" font-size="8.4">O</tspan></text>
+<path d="M895.4,1706.0 L1123.2,1706.0 Q1127.2,1706.0 1127.2,1710.0 L1127.2,1716.0 Q1127.2,1720.0 1123.2,1720.0 L895.4,1720.0 Z" fill="#7a8699"/>
+<text x="1133.2" y="1717.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.940</text>
 <text x="887.4" y="1739.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Sage-Interaction<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M895.4,1728.0 L1107.2,1728.0 Q1111.2,1728.0 1111.2,1732.0 L1111.2,1738.0 Q1111.2,1742.0 1107.2,1742.0 L895.4,1742.0 Z" fill="#7a8699"/>
 <text x="1117.2" y="1739.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.875</text>
@@ -491,8 +491,8 @@
 <path d="M291.4,1886.0 L340.5,1886.0 Q344.5,1886.0 344.5,1890.0 L344.5,1896.0 Q344.5,1900.0 340.5,1900.0 L291.4,1900.0 Z" fill="#7a8699"/>
 <text x="350.5" y="1897.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.43</text>
 <text x="283.4" y="1919.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">Higgs Realtime 1.5<tspan dy="-4.8" font-size="8.4">C</tspan></text>
-<path d="M291.4,1908.0 L347.8,1908.0 Q351.8,1908.0 351.8,1912.0 L351.8,1918.0 Q351.8,1922.0 347.8,1922.0 L291.4,1922.0 Z" fill="#7a8699"/>
-<text x="357.8" y="1919.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.49</text>
+<path d="M291.4,1908.0 L349.1,1908.0 Q353.1,1908.0 353.1,1912.0 L353.1,1918.0 Q353.1,1922.0 349.1,1922.0 L291.4,1922.0 Z" fill="#7a8699"/>
+<text x="359.1" y="1919.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.50</text>
 <text x="283.4" y="1941.0" font-size="12" fill="#1f1f1f" text-anchor="end" font-family="Helvetica, Arial, Liberation Sans, sans-serif">VoiceChat 11B<tspan dy="-4.8" font-size="8.4">O</tspan></text>
 <path d="M291.4,1930.0 L351.5,1930.0 Q355.5,1930.0 355.5,1934.0 L355.5,1940.0 Q355.5,1944.0 351.5,1944.0 L291.4,1944.0 Z" fill="#7a8699"/>
 <text x="361.5" y="1941.0" font-size="12" fill="#1f1f1f" font-family="Helvetica, Arial, Liberation Sans, sans-serif">0.52</text>

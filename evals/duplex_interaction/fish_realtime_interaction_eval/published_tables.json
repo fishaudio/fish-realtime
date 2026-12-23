@@ -529,17 +529,17 @@
        "model": "Higgs Realtime 1.5ᶜ",
        "bold": false,
        "cells": [
-        "0.109",
-        "0.338",
-        "0.091",
-        "0.021",
-        "0.910",
-        "0.790",
-        "0.35",
-        "0.925",
-        "0.49"
+        "0.139",
+        "0.394",
+        "0.073",
+        "0.031",
+        "0.876",
+        "0.941",
+        "0.37",
+        "1.000",
+        "0.50"
        ],
-       "source": "Ours (= ATD report)"
+       "source": "Ours (re-run)"
       },
       {
        "group": "api",
@@ -613,16 +613,16 @@
        "model": "Higgs Realtime 1.5ᶜ",
        "bold": false,
        "cells": [
-        "0.86",
-        "0.09",
+        "0.91",
+        "0.04",
         "0.00",
         "0.97",
         "0.44",
         "0.47",
         "0.65",
-        "0.31"
+        "0.32"
        ],
-       "source": "Ours (= ATD report)"
+       "source": "Ours (re-run)"
       },
       {
        "group": "api",
@@ -709,6 +709,7 @@
     "**Fish Audio Realtime1-Mini (API).** api.fish.audio, model realtime-1-mini, default settings (server turn detection, default instructions and voice). The hosted system runs Realtime1-Mini; its turn detector ticks every 160 ms (measured from its event timestamps) and is not the open 320 ms ATD of Part A.",
     "**How the APIs are run.** Our client streams the benchmark audio over each vendor's public WebSocket API in 20 ms chunks on a wall clock and records the reply on the same timeline (reply audio placed at its arrival time; unplayed audio dropped when the model is interrupted). Latencies include wide-area network round trips from our client in the US.",
     "**Settings.** Every API keeps its default turn detection, voice and instructions on FDB; on Cekura every model gets the benchmark's scenario prompts. Higgs Realtime 1.5 with reasoning off (API default). MOSS-Live-1.1 pinned to moss-live-1.1-2026-12-03, without delegation.",
+    "**Higgs Realtime 1.5 re-run.** After an interruption, Higgs can give a new reply the response ID of the one it cancelled, and our earlier client dropped that reply. On 2026-12-14 we re-ran the 184 FDB sessions (of 1,723) that lost a reply, using a fixed client; the other sessions kept their outputs, and the whole run was scored again. Tables B1 and B2 show the result. None of the other APIs reused a response ID, so their rows are unchanged.",
     "**Scoring.** FDB v1.0: official timing, TOR, backchannel frequency and JSD pipeline; the optional GPT-4-turbo relevance score is omitted (that model is retired). Backchannel frequency (short model utterances per second while the user speaks) is a neutral measure, with no better direction: the FDB paper notes that a higher frequency is not necessarily better, and JSD compares the timing with human backchannels. FDB v1.5: official behaviour judge gpt-4o-2024-08-06; Resp. = respond, Res. = resume. Cekura: the benchmark's released TurnBench scorer, unchanged; overall = mean of pause handling and turn taking; latency = median reply onset after the true turn end. One run per model.",
     "**Failed API calls.** MOSS-Live-1.1, FDB v1.5 talking to other: 1 failed API call left out (99 of 100 judged)."
    ]

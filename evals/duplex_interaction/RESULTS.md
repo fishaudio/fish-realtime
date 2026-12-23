@@ -101,7 +101,7 @@ technical report. The exact numbers and all notes are in the tables below.
 | *Hosted real-time APIs (public WebSocket, 20 ms real-time streaming)* | | | | | | | | | | |
 | **Fish Audio Realtime1-Miniᶜ (API)** | 0.058 | 0.292 | 0.291 | 0.029 | 0.882 | 0.992 | 0.88 | 0.985 | 0.72 | Ours |
 | GPT-Realtime 2.1ᶜ | 0.007 | 0.014 | 0.000 | 0.001 | 0.993 | 1.000 | 1.14 | 1.000 | 0.96 | Ours (= ATD report) |
-| Higgs Realtime 1.5ᶜ | 0.109 | 0.338 | 0.091 | 0.021 | 0.910 | 0.790 | 0.35 | 0.925 | 0.49 | Ours (= ATD report) |
+| Higgs Realtime 1.5ᶜ | 0.139 | 0.394 | 0.073 | 0.031 | 0.876 | 0.941 | 0.37 | 1.000 | 0.50 | Ours (re-run) |
 | MOSS-Live-1.1ᶜ | 0.029 | 0.065 | 0.018 | 0.018 | 0.914 | 0.824 | 1.74 | 0.975 | 1.76 | Ours (= ATD report) |
 
 ### Table B2. Full-Duplex-Bench v1.5 (overlap handling)
@@ -111,7 +111,7 @@ technical report. The exact numbers and all notes are in the tables below.
 | *Hosted real-time APIs (public WebSocket, 20 ms real-time streaming)* | | | | | | | | | |
 | **Fish Audio Realtime1-Miniᶜ (API)** | 0.85 | 0.09 | 0.02 | 0.94 | 0.24 | 0.74 | 0.27 | 0.69 | Ours |
 | GPT-Realtime 2.1ᶜ | 0.83 | 0.06 | 0.04 | 0.81 | 0.78 | 0.05 | 0.82 | 0.07 | Ours (= ATD report) |
-| Higgs Realtime 1.5ᶜ | 0.86 | 0.09 | 0.00 | 0.97 | 0.44 | 0.47 | 0.65 | 0.31 | Ours (= ATD report) |
+| Higgs Realtime 1.5ᶜ | 0.91 | 0.04 | 0.00 | 0.97 | 0.44 | 0.47 | 0.65 | 0.32 | Ours (re-run) |
 | MOSS-Live-1.1ᶜ | 0.79 | 0.15 | 0.04 | 0.88 | 0.01 | 0.85 | 0.04 | 0.74 | Ours (= ATD report) |
 
 ### Table B3. Cekura turn-taking-bench, public end-of-turn set, quiet condition
@@ -129,6 +129,8 @@ technical report. The exact numbers and all notes are in the tables below.
 **How the APIs are run.** Our client streams the benchmark audio over each vendor's public WebSocket API in 20 ms chunks on a wall clock and records the reply on the same timeline (reply audio placed at its arrival time; unplayed audio dropped when the model is interrupted). Latencies include wide-area network round trips from our client in the US.
 
 **Settings.** Every API keeps its default turn detection, voice and instructions on FDB; on Cekura every model gets the benchmark's scenario prompts. Higgs Realtime 1.5 with reasoning off (API default). MOSS-Live-1.1 pinned to moss-live-1.1-2026-12-03, without delegation.
+
+**Higgs Realtime 1.5 re-run.** After an interruption, Higgs can give a new reply the response ID of the one it cancelled, and our earlier client dropped that reply. On 2026-12-14 we re-ran the 184 FDB sessions (of 1,723) that lost a reply, using a fixed client; the other sessions kept their outputs, and the whole run was scored again. Tables B1 and B2 show the result. None of the other APIs reused a response ID, so their rows are unchanged.
 
 **Scoring.** FDB v1.0: official timing, TOR, backchannel frequency and JSD pipeline; the optional GPT-4-turbo relevance score is omitted (that model is retired). Backchannel frequency (short model utterances per second while the user speaks) is a neutral measure, with no better direction: the FDB paper notes that a higher frequency is not necessarily better, and JSD compares the timing with human backchannels. FDB v1.5: official behaviour judge gpt-4o-2024-08-06; Resp. = respond, Res. = resume. Cekura: the benchmark's released TurnBench scorer, unchanged; overall = mean of pause handling and turn taking; latency = median reply onset after the true turn end. One run per model.
 
