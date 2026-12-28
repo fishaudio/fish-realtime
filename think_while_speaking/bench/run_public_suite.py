@@ -139,10 +139,15 @@ async def run_all(args: argparse.Namespace) -> None:
     modes = [m.strip() for m in args.modes.split(",") if m.strip()]
     shard_idx, shard_cnt = parse_shard(args.shard)
     seed = None if args.seed is None or args.seed < 0 else int(args.seed)
+    if args.max_tokens <= 0:
+        raise SystemExit(f"--max-tokens must be positive (got {args.max_tokens})")
     manifest = Path(args.manifest) if args.manifest else prepare_public_suite(args.cache_dir, suites)
     by_suite: dict[str, list[BenchItem]] = {}
     for it in load_public_suite(manifest, suites=suites):
         by_suite.setdefault(it.suite, []).append(it)
+    absent = [s for s in suites if not by_suite.get(s)]
+    if absent:
+        raise SystemExit(f"{manifest}: the manifest holds no items for {', '.join(absent)}; give --suites only suites it holds.")
     if args.limit_per_suite > 0:
         by_suite = {s: v[: args.limit_per_suite] for s, v in by_suite.items()}
     shard_items = {s: [it for i, it in enumerate(by_suite.get(s, [])) if (i % shard_cnt) == shard_idx] for s in suites}

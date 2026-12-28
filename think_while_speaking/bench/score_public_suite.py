@@ -132,6 +132,10 @@ async def score_suite(
     by_suite: dict[str, list[BenchItem]] = {}
     for it in load_public_suite(manifest_path, suites=suites):
         by_suite.setdefault(it.suite, []).append(it)
+    absent = [s for s in suites if not by_suite.get(s)]
+    if absent:  # an empty entry would read as a suite with nothing missing
+        raise SystemExit(f"{manifest_path}: the manifest holds no items for {', '.join(absent)}; "
+                         "give --suites only suites it holds.")
     if limit_per_suite > 0:  # the same first-N selection as the runner's --limit-per-suite
         by_suite = {s: v[:limit_per_suite] for s, v in by_suite.items()}
 

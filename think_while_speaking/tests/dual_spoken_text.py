@@ -87,6 +87,26 @@ def _sent_per_call(turn: DualTurn) -> list[str]:
     raise AssertionError("turn did not end")
 
 
+class WaitingTape(ByteTape):
+    """``ByteTape`` that decodes a turn end the second time it is asked at ``stop`` answer bytes.
+    The first time is the look-ahead of the call that wrote byte ``stop`` and was cut there, so
+    it is the next call that ends at once, with no token: the model waits for more thinking."""
+
+    def __init__(self, tape: str, stop: int) -> None:
+        super().__init__(tape)
+        self.stop, self.asked = stop, 0
+
+    def _next(self, ids: list[int]):
+        seq = self._bytes(ids)
+        head = b"<|im_start|>assistant\n<think>\n"
+        _, closed, answer = seq[seq.rfind(head) + len(head):].partition(b"</think>")
+        if closed and len(answer.lstrip(b"\n")) == self.stop:
+            self.asked += 1
+            if self.asked == 2:
+                return self._logits(self.special.im_end)
+        return super()._next(ids)
+
+
 def check_word_stays_whole() -> dict:
     assert [word_tail(t) for t in ("The big Star", "It ends. ", "don't", "state-of", "价格是", "x 12", "")] == [4, 0, 5, 8, 0, 0, 0]
     out = {}
@@ -113,6 +133,15 @@ def check_word_stays_whole() -> dict:
     assert "".join(sent) == gated.committed == "The big Starburst wins. Done.", (gated.committed, sent)
     assert any(c.kind == "think" and c.tokens == 12 and c.text.endswith("Star") for c in gated.calls), gated.calls
     assert not any(s.endswith("Star") or s.startswith("burst") for s in sent), sent
+    # a call that adds nothing (the model waits for more thinking) says nothing about the word: it stays held
+    for gate in (False, True):
+        waiting = DualTurn(WaitingTape("The big Starburst wins. Done.", 12), config(**cut, content_gate=gate), USER, think=True)
+        if gate:
+            waiting._gate = lambda call: True
+        sent = _sent_per_call(waiting)
+        assert "".join(sent) == waiting.committed == "The big Starburst wins. Done.", (waiting.committed, sent)
+        assert [(c.tokens, c.text) for c in waiting.calls[:3]] == [(12, "The big Star"), (0, ""), (11, "burst wins.")], waiting.calls[:3]
+        assert not any(s.endswith("Star") or s.startswith("burst") for s in sent), (gate, sent)
     # a correction is written whole, its token limit is its own length: its last word is not held back
     turn = DualTurn(ByteTape("One two. " + "and so on " * 6), config(**{**cut, "max_segment_tokens": 30}), USER, think=False)
     first = turn.step_answer()

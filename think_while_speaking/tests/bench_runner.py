@@ -184,6 +184,15 @@ def check_runner_loopback() -> dict:
             rec = json.loads((out / "big_bench_audio" / "think_first" / "nav_0.json").read_text())
             assert rec["config_meta"]["pace"] == "240/320"
 
+            # a configuration that cannot run stops before the first request: a suite the manifest
+            # does not hold, a single-stream budget that is not positive
+            sent = len(srv.log)
+            msg = _stops(lambda: _run(srv.url, manifest, root / "absent", "--modes", "no_think", "--suites", "big_bench_audio,audiomc"))
+            assert "audiomc" in msg and "manifest" in msg and len(srv.log) == sent, (msg, srv.log[sent:])
+            for bad in ("0", "-5"):
+                msg = _stops(lambda: _run(srv.url, manifest, root / "budget", "--modes", "no_think", "--max-tokens", bad))
+                assert "--max-tokens" in msg and len(srv.log) == sent, (msg, srv.log[sent:])
+
             # the guard covers what other shards and other suites left in the directory
             shards = root / "shards"
             _run(srv.url, manifest, shards, "--modes", "think_first", "--pace", "240/320", "--shard", "0/2")

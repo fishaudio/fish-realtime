@@ -141,6 +141,13 @@ def check_denominators() -> dict:
             raise AssertionError("an incomplete run must exit non-zero")
         assert json.loads(out.read_text())["complete"] is False
         score_main(argv + ["--allow-incomplete"])
+        # a suite that was asked for and has no item in the manifest is not an empty, complete result
+        try:
+            asyncio.run(score_suite(manifest, runs, ["big_bench_audio", "voicebench_commoneval"], ["think_first"]))
+        except SystemExit as exc:
+            assert "voicebench_commoneval" in str(exc) and "manifest" in str(exc), exc
+        else:
+            raise AssertionError("a requested suite without items must stop the scorer")
         # --limit-per-suite scores the runner's first-N subset: nothing is missing then
         limited = asyncio.run(score_suite(manifest, runs, ["big_bench_audio"], ["think_first"], limit_per_suite=3))
         assert limited["complete"] and limited["modes"]["think_first"]["suites"]["big_bench_audio"]["n_expected"] == 3

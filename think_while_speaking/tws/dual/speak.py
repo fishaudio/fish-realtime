@@ -367,6 +367,7 @@ class Articulation(Correction):
             return
         # stopped by its token limit, anywhere (a correction is written whole: its limit is its own length)
         cut_short = call.reason != "correction" and not call.ended and len(call.ids) >= call.limit
+        open_word = cut_short or not call.ids  # a call with no token says nothing about a word held back before it
         if call.kind == "think":
             close_session(call.session)  # a fork: an engine stream behind it is released now
         if call.kind in ("final", "answer"):
@@ -398,9 +399,9 @@ class Articulation(Correction):
         elif call.staged:
             if self._gate(call):
                 self.answer = call.stream  # supported: the copy becomes the answer, its text leaves
-                self._release(call, drain=True, more=cut_short)
+                self._release(call, drain=True, more=open_word)
         else:
-            self._release(call, drain=True, more=cut_short)  # made while F thinks: the answer goes on
+            self._release(call, drain=True, more=open_word)  # made while F thinks: the answer goes on
         self.calls.append(self._record(call))
 
     def _gate(self, call: Call) -> bool:
