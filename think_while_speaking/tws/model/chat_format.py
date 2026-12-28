@@ -48,6 +48,10 @@ class ByteText:
                 ids.extend(part.encode("utf-8"))
         return ids
 
+    def split_stable(self, text: str) -> tuple[list[int], str]:
+        """``(ids, rest)`` of streamed text; nothing is kept back, a byte is a token whatever follows it."""
+        return self.tokenize(text), ""
+
     def detokenize(self, ids: Sequence[int]) -> str:
         out, raw = [], bytearray()
         for i in ids:
@@ -64,6 +68,8 @@ class ByteText:
 class CheckpointText:
     """Tokenizer and special ids from a Hugging Face repo or local directory (no weights loaded)."""
 
+    UNSETTLED = 3  # tokens at the end of streamed text that the next text may still re-tokenize
+
     def __init__(self, checkpoint: str) -> None:
         from transformers import AutoTokenizer
         self.tokenizer = AutoTokenizer.from_pretrained(checkpoint)
@@ -75,6 +81,22 @@ class CheckpointText:
 
     def tokenize(self, text: str) -> list[int]: return self.tokenizer.encode(text, add_special_tokens=False)
     def detokenize(self, ids: Sequence[int]) -> str: return self.tokenizer.decode(list(ids), skip_special_tokens=False)
+
+    def split_stable(self, text: str) -> tuple[list[int], str]:
+        """Split streamed ``text`` into the ids later text cannot change and the rest, to tokenize with what follows.
+
+        A server cuts its deltas inside tokens (``' thi'`` then ``'nk'``), so tokenizing each delta alone counts
+        more tokens than the model produced. The last ``UNSETTLED`` tokens wait for the text after them; one
+        more is kept while the ids before them end inside a character. A tokenizer that does not decode ids
+        back to the text they came from keeps nothing back."""
+        ids = self.tokenize(text)
+        for n in range(len(ids) - self.UNSETTLED, len(ids) - self.UNSETTLED - 4, -1):
+            if n <= 0:
+                return [], text
+            head = self.detokenize(ids[:n])
+            if head and text.startswith(head):
+                return ids[:n], text[len(head):]
+        return ids, ""
 
 
 class WavAudioStream(AudioStream):

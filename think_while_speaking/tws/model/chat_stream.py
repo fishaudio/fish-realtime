@@ -37,6 +37,7 @@ class ChatStream:
         self.ended_at: float | None = None
         self.error: str | None = None
         self._buf, self._saw_reasoning, self._closed_think = "", False, False
+        self._unsettled = ""  # end of the text so far, tokenized again with what follows it
         self._server_parses, self._stream_usage, self._flushed = bool(server_parses), bool(stream_usage), False
         self.cond, self._done_ev = threading.Condition(), threading.Event()
         self._task: asyncio.Task | None = None
@@ -167,6 +168,16 @@ class ChatStream:
                     self._backend_done = True
                 return
 
+    def _ids(self, text: str = "", last: bool = False) -> list[int]:
+        """Token ids of streamed ``text``, the same ids whatever way the server cut it into deltas: the end
+        of the text so far waits in ``_unsettled`` for the text after it, and ``last`` hands it out."""
+        text = self._unsettled + text
+        if last or not text:
+            self._unsettled = ""
+            return self.adapter.tokenize(text) if text else []
+        ids, self._unsettled = self.adapter.split_stable(text)
+        return ids
+
     def _push_delta(self, delta: dict) -> None:
         sp = self.adapter.special
         reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
@@ -174,34 +185,35 @@ class ChatStream:
         if self._is_think:
             if reasoning:
                 self._saw_reasoning = True
-                self._emit_ids(self.adapter.tokenize(reasoning))
+                self._emit_ids(self._ids(reasoning))
             if self._server_parses and delta.get("tool_calls"):
                 self._closed_think = self._backend_done = True
-                self._emit_ids([sp.think_close])
+                self._emit_ids(self._ids(last=True) + [sp.think_close])
                 return
             if content:
                 if self._saw_reasoning or self._server_parses:
                     self._closed_think = self._backend_done = True
-                    self._emit_ids([sp.think_close])
+                    self._emit_ids(self._ids(last=True) + [sp.think_close])
                     return
                 self._buf += content
                 if THINK_CLOSE_TAG in self._buf:
                     before, _, _ = self._buf.partition(THINK_CLOSE_TAG)
                     self._buf = ""
                     self._closed_think = self._backend_done = True
-                    self._emit_ids(self.adapter.tokenize(before) + [sp.think_close])
+                    self._emit_ids(self._ids(before, last=True) + [sp.think_close])
                     return
                 if IM_END_TAG in self._buf:
                     before, _, _ = self._buf.partition(IM_END_TAG)
                     self._buf = ""
                     self._backend_done = True
-                    self._emit_ids(self.adapter.tokenize(before) + [sp.im_end])
+                    self._emit_ids(self._ids(before, last=True) + [sp.im_end])
                     return
                 safe, self._buf = hold_suffix(self._buf, (THINK_CLOSE_TAG, IM_END_TAG))
                 if safe:
-                    self._emit_ids(self.adapter.tokenize(safe))
+                    self._emit_ids(self._ids(safe))
             return
         if delta.get("tool_calls"):
+            self._emit_ids(self._ids(last=True))  # a call starts: the words before it are complete
             if self._block_tools:
                 self.tool_blocked = self._backend_done = True
                 return
@@ -228,18 +240,19 @@ class ChatStream:
 
     def _emit_answer(self, text: str) -> None:
         if self._raw_tools is None:
-            self._emit_ids(self.adapter.tokenize(text))
+            self._emit_ids(self._ids(text))
             return
         words, _ = self._raw_tools.push(text)
-        if words:
-            self._emit_ids(self.adapter.tokenize(words))
+        if words or self._raw_tools.calling:  # no word follows the start of a call: the last ones go out now
+            self._emit_ids(self._ids(words, last=self._raw_tools.calling))
         if self._raw_tools.calling and self._block_tools:
             self.tool_blocked = self._backend_done = True
 
     def _finish_answer_tools(self, *, finalize: bool = True) -> None:
         if self._raw_tools is not None and not self._raw_tools.calling and self._raw_tools.text:
-            self._emit_ids(self.adapter.tokenize(self._raw_tools.rest()))
+            self._emit_ids(self._ids(self._raw_tools.rest()))
             self._raw_tools.text = ""
+        self._emit_ids(self._ids(last=True))
         if finalize and self._allow_tools and not self.tool_calls:
             self.tool_calls = finalize_tool_calls(self._delta_calls, self._raw_tools)
 
@@ -247,7 +260,7 @@ class ChatStream:
         sp = self.adapter.special
         tail, self._buf = self._buf, ""
         if self._is_think:
-            out = self.adapter.tokenize(tail) if tail else []
+            out = self._ids(tail, last=True)
             if not self._closed_think and (stop_reason == THINK_CLOSE_TAG or (
                     (self._saw_reasoning or self._server_parses) and finish_reason in ("stop", "tool_calls"))):
                 out.append(sp.think_close)

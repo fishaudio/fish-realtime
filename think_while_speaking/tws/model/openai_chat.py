@@ -327,6 +327,12 @@ class OpenAIChatAdapter(ModelAdapter):
             return out
 
     def tokenize(self, text: str) -> list[int]: return self.text.tokenize(text)
+
+    def split_stable(self, text: str) -> tuple[list[int], str]:
+        """Ids of streamed ``text`` that later text cannot change, and the rest of the text (see ``CheckpointText``)."""
+        split = getattr(self.text, "split_stable", None)
+        return split(text) if split is not None else (self.text.tokenize(text), "")
+
     def detokenize(self, ids: Sequence[int]) -> str: return self.text.detokenize(ids)
     def new_session(self) -> OpenAIChatSession: return OpenAIChatSession(self)
     def audio_stream(self) -> WavAudioStream: return WavAudioStream()
