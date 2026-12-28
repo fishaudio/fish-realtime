@@ -25,6 +25,7 @@ import aiohttp
 from aiohttp import WSMsgType
 
 from tws.dual.config import ENGINE, load_dual
+from tws.dual.pace import OPEN_THINK_GUARD
 from tws.dual.turn import DualTurn
 from tws.model.chat_format import THINK_CLOSE_TAG, build_chat_payload
 from tws.model.openai_chat import OpenAIChatAdapter
@@ -80,8 +81,13 @@ class ScriptedToolChatServer:
                                                     "finish_reason": "stop", "stop_reason": THINK_CLOSE_TAG}]})
                     else:
                         last = msgs[-1]["content"]
+                        is_opener = OPEN_THINK_GUARD in last
                         is_mid = "思考尚未完成" in last
-                        if is_mid:
+                        if is_opener:
+                            for ch in "好的，我来帮您查一下。":
+                                self._sse({"choices": [{"index": 0, "delta": {"content": ch}, "finish_reason": None}]})
+                            self._sse({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+                        elif is_mid:
                             if srv.server_parses:
                                 self._sse({"choices": [{"index": 0, "delta": {"content": "我先看看。"}, "finish_reason": None}]})
                                 self._sse({"choices": [{"index": 0, "delta": {"tool_calls": [
@@ -346,11 +352,73 @@ async def scenario_realtime_multi_step_and_barge() -> dict:
         srv2.close()
 
 
+def check_speak_first_suppresses_opener_after_tool() -> dict:
+    """Under ``speak_first``, user turns speak an opener, but post-tool continuations (``role=='tool'``) do not."""
+    srv = ScriptedToolChatServer(server_parses=False)
+    ad = OpenAIChatAdapter(srv.url, text=ScriptedThinker(), server_parses=False)
+    try:
+        cfg = config(joint="serial", first_segment="speak_first",
+                     first_think_tokens=200, think_first_tokens=300, pace_tokens=60, pace_max_tokens=120)
+        # 1) Initial user turn under speak_first still triggers opener + tool call
+        t1 = DualTurn(ad, cfg, USER, think=True, tools=TOOLS_CHAT)
+        assert not t1.pace.opened
+        while not t1.done:
+            if t1.can_speak():
+                t1.step_answer()
+            elif t1.thinking:
+                t1.step_think()
+        assert t1.calls[0].kind == "opener" and t1.opening_chars > 0 and len(t1.tool_calls) == 1, t1.describe()
+        n_reqs_after_t1 = len(srv.requests)
+
+        # 2) Post-tool continuation suppresses opener (0 opener calls/requests, clean final answer)
+        hist_after_tool = [
+            *USER,
+            Turn("assistant", text=t1.committed, tool_calls=t1.tool_calls),
+            Turn("tool", text='{"status":"shipped"}', tool_call_id=t1.tool_calls[0].id),
+        ]
+        t2 = DualTurn(ad, cfg, hist_after_tool, think=True, tools=TOOLS_CHAT)
+        assert t2.pace.opened and t2.opening_chars == 0
+        while not t2.done:
+            if t2.can_speak():
+                t2.step_answer()
+            elif t2.thinking:
+                t2.step_think()
+        t2_reqs = srv.requests[n_reqs_after_t1:]
+        assert not any(OPEN_THINK_GUARD in str(r["messages"][-1].get("content") or "") for r in t2_reqs), t2_reqs
+        assert t2.calls and all(c.kind == "final" for c in t2.calls) and t2.final_contexts == 1, t2.describe()
+        assert t2.opening_chars == 0 and t2.rest_started and not t2.final_rescued, t2.describe()
+        assert t2.committed == "订单已经发货了。", t2.committed
+
+        # 3) Long thinking after tool still allows normal mid-thought pacing without an opener
+        cfg_paced = config(joint="serial", first_segment="speak_first",
+                           first_think_tokens=10, think_first_tokens=20, pace_tokens=60, pace_max_tokens=120)
+        t2_paced = DualTurn(ad, cfg_paced, hist_after_tool, think=True, tools=TOOLS_CHAT)
+        assert t2_paced.pace.opened
+        while not t2_paced.done:
+            if t2_paced.can_speak():
+                t2_paced.step_answer()
+            elif t2_paced.thinking:
+                t2_paced.step_think()
+        assert all(c.kind != "opener" for c in t2_paced.calls) and t2_paced.calls[0].kind == "think", t2_paced.describe()
+        assert t2_paced.calls[-1].kind == "final" and "订单已经发货了。" in t2_paced.committed, t2_paced.committed
+
+        # 4) Next fresh user turn resumes normal speak_first opener
+        hist_next_user = [*hist_after_tool, Turn("assistant", text=t2.committed), Turn("user", text="还有别的订单吗？")]
+        t3 = DualTurn(ad, cfg, hist_next_user, think=True, tools=TOOLS_CHAT)
+        assert not t3.pace.opened
+        t3.release()
+        return {"speak_first_tool_followup": {"t1_calls": [c.kind for c in t1.calls], "t2_calls": [c.kind for c in t2.calls]}}
+    finally:
+        ad.close()
+        srv.close()
+
+
 def main() -> None:
     out = {
         **check_parser_and_payload(),
         **check_mid_block_and_final_tools(server_parses=False),
         **check_mid_block_and_final_tools(server_parses=True),
+        **check_speak_first_suppresses_opener_after_tool(),
         "realtime_tools": asyncio.run(scenario_realtime_multi_step_and_barge()),
     }
     print("dual tools smoke: ok (raw + server-parses + /v1/realtime multi-step)", out)
