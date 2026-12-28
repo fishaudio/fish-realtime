@@ -197,7 +197,7 @@ think_while_speaking/
 │                   # Stage A+ boundary.py, SpokenText/MathSpeech, DualEngine, ATDTurnTaking, EnergyVAD, LiveSession,
 │                   # SpeechServerTTS / FishStreamTTS, FishStt, OpenAI Realtime server (realtime_*.py),
 │                   # Browser UI (web.py + web_cli.py + web.html), WAV CLI (demo.py)
-└── tests/          # 20 CPU unit & loopback integration tests (including speak_first, Stage A+, final_rescue, tool calling, public bench harness)
+└── tests/          # 23 CPU unit & loopback integration tests (including speak_first, Stage A+, final_rescue, tool calling, public bench harness)
 ```
 
 ## Quickstart (CPU, Immediately Runnable)
@@ -206,7 +206,7 @@ think_while_speaking/
 cd think_while_speaking
 pip install -r requirements.txt
 
-# 1. Run all 20 CPU tests (no GPU, no external servers required)
+# 1. Run all 23 CPU tests (no GPU, no external servers required)
 python -m pytest -q tests
 
 # 2. Offline dual-stream demo on CPU (MockAdapter + silent audio)

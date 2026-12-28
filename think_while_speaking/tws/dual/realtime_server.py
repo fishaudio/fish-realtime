@@ -100,7 +100,7 @@ async def _start(app: web.Application) -> None:
     args = app[ARGS]
     need, cap = PACES[args.pace]
     answer_budget = getattr(args, "max_continuation", None)
-    budget = {"max_continuation_tokens": answer_budget} if answer_budget else {}
+    budget = {"max_continuation_tokens": answer_budget} if answer_budget is not None else {}
     app[HTTP] = aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=0, keepalive_timeout=2))
     closables: list = []
     try:

@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Callable
@@ -104,7 +105,7 @@ class CachedJudge:
         if self.dirty <= 0:
             return
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.cache_path.with_suffix(".tmp")
+        tmp = self.cache_path.with_suffix(f".{os.getpid()}.tmp")  # scorers may share one cache file
         tmp.write_text(json.dumps(self.cache, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.cache_path)
         self.dirty = 0

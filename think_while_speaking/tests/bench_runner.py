@@ -28,6 +28,7 @@ import bench.run_public_suite as runner
 import bench.runconfig as runconfig
 from bench.baseline import run_single_stream, spoken_text
 from bench.datasets import load_public_suite
+from bench.metrics import server_root
 from bench.runconfig import build_mode_config, config_meta, load_tokenizer
 from tws.dual.answer import vocab_of
 from tws.model.chat_format import THINK_CLOSE_TAG, ByteText
@@ -127,6 +128,8 @@ def _stops(fn) -> str:
 
 
 def check_gate_and_fingerprint() -> dict:
+    assert [server_root(u) for u in ("http://h:1/v1", "http://h:1/v1/", "http://h:1/v1/chat/completions", "http://h:1")] \
+        == ["http://h:1"] * 4
     for pace, want in (("240/320", (240, 320)), ("120/160", (120, 160)), ("80/120", (80, 120))):
         cfg = build_mode_config("think_first", pace=pace)
         assert (cfg.first_think_tokens, cfg.policy.think_first_tokens) == want, pace
@@ -180,6 +183,27 @@ def check_runner_loopback() -> dict:
             _run(srv.url, manifest, out, "--modes", "think_first", "--pace", "240/320", "--overwrite")
             rec = json.loads((out / "big_bench_audio" / "think_first" / "nav_0.json").read_text())
             assert rec["config_meta"]["pace"] == "240/320"
+
+            # the guard covers what other shards and other suites left in the directory
+            shards = root / "shards"
+            _run(srv.url, manifest, shards, "--modes", "think_first", "--pace", "240/320", "--shard", "0/2")
+            assert sorted(p.name for p in (shards / "big_bench_audio" / "think_first").iterdir()) == ["nav_0.json"]
+            sent = len(srv.log)
+            msg = _stops(lambda: _run(srv.url, manifest, shards, "--modes", "think_first", "--pace", "120/160",
+                                      "--shard", "1/2"))
+            assert "another configuration" in msg and len(srv.log) == sent, (msg, srv.log[sent:])
+            _run(srv.url, manifest, shards, "--modes", "think_first", "--pace", "240/320", "--shard", "1/2")
+            same = json.loads((shards / "big_bench_audio" / "think_first" / "nav_1.json").read_text())["config_meta"]
+            other = shards / "another_suite" / "think_first"
+            other.mkdir(parents=True)
+            (other / "x.json").write_text(json.dumps({"status": "done", "config_meta": {"fingerprint": "0" * 16}}))
+            assert "another configuration" in _stops(lambda: runconfig.check_resume(shards, "think_first", same["fingerprint"]))
+            for body in ("[]", "null", "{", json.dumps({"status": "error", "config_meta": {"fingerprint": "f"}}),
+                         json.dumps({"status": "done", "config_meta": same})):  # none of these is a foreign finished record
+                (other / "x.json").write_text(body)
+                runconfig.check_resume(shards, "think_first", same["fingerprint"])
+            (other / "x.json").write_text(json.dumps({"status": "done", "config_meta": "old"}))  # finished, no fingerprint
+            assert "another configuration" in _stops(lambda: runconfig.check_resume(shards, "think_first", same["fingerprint"]))
 
             # server KV counters of a full run survive a resume that runs nothing, or only a part
             kv_file = out / "server_kv_metrics_think_first_shard0.json"
@@ -268,6 +292,9 @@ def check_baseline_stream() -> dict:
         "length": [_frame("Half an ans"), _frame(finish="length"), b"data: [DONE]\n\n"],
         "no_line_end": [_frame("Yes."), b"data: " + json.dumps(_frame(finish="stop")).encode()],
         "native": [_frame("Count the items." + THINK_CLOSE_TAG + "Seven."), _frame(finish="stop")],
+        "parsed": [{"choices": [{"index": 0, "delta": {"reasoning_content": "Count the "}}]},
+                   {"choices": [{"index": 0, "delta": {"reasoning_content": "items."}}]},
+                   _frame("Seven"), _frame("."), _frame(finish="stop")],
         "think_cut": [_frame("Counting and counting"), _frame(finish="length")],
         "error": [_frame("Par"), {"error": {"message": "engine died", "code": 500}}],
         "abort": [_frame("Par"), _frame(finish="abort")],
@@ -293,6 +320,9 @@ def check_baseline_stream() -> dict:
         assert asyncio.run(one("no_line_end"))["ended_by"] == "stop"
         native = asyncio.run(one("native", "native"))
         assert (native["spoken"], native["think_text"], native["closed_by"]) == ("Seven.", "Count the items.", "model")
+        parsed = asyncio.run(one("parsed", "native"))  # reasoning parsed by the server, though not announced
+        assert (parsed["spoken"], parsed["think_text"], parsed["closed_by"]) == ("Seven.", "Count the items.", "model"), parsed
+        assert parsed["think_closed_s"] is not None and parsed["first_play_s"] >= parsed["think_closed_s"], parsed
         thinking = asyncio.run(one("think_cut", "native"))
         assert (thinking["spoken"], thinking["closed_by"], thinking["ended_by"]) == ("", "limit", "length"), thinking
         for name, want in (("error", "engine died"), ("abort", "aborted"), ("cut", "terminal frame"),

@@ -89,7 +89,8 @@ class _Reader:
         for choice in frame.get("choices") or ():
             delta = choice.get("delta") or {}
             reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
-            if reasoning:
+            if reasoning:  # the server parses the thinking itself: its content is the answer
+                self.in_think = False
                 self.think.append(reasoning)
             if delta.get("content"):
                 self._content(delta["content"])

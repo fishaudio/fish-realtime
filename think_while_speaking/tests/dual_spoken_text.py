@@ -29,7 +29,7 @@ from tws.model.chat_format import THINK_CLOSE_TAG
 from tws.model.mock import MockAdapter
 from tws.model.openai_chat import OpenAIChatAdapter
 from tests.dual_joint import ByteTape, PausingTape
-from tests.dual_speak_first import _drive_turn, _start_sse_server
+from tests.dual_speak_first import _start_sse_server
 from tests.dual_stream import USER, ScriptedThinker, config
 
 
@@ -54,10 +54,24 @@ def check_line_numbers() -> dict:
         "2. B\n3. C": "2. B, 3. C",  # a list does not start at 2
         "- item one\n- item two": "item one, item two",
         "The answer is 7. That is all.": "The answer is 7. That is all.",
+        # blank lines between items: the list goes on with the next number
+        "1. First\n\n2. Second\n\n3. Third": "First, Second, Third",
+        "1. First\n2. Second\n\n3. Third": "First, Second, Third",
+        # a number that is not the next item ends the list and stays
+        "1. First\n2. Second\n\n7. That is the total.": "First, Second, 7. That is the total.",
+        "1. A\n2. B\n1. Only one.": "A, B, 1. Only one.",
+        "1. A\n2. B\n1. C\n2. D": "A, B, C, D",  # a second list
+        "1. A\n2. B\nSo:\n3. C": "A, B, So: 3. C",  # a line of text ends the list
+        "1. A\n2. B\n- x\n3. C": "A, B, x, 3. C",  # so does another kind of marker
+        "1. A\n2. B\n| x | y |\n|---|---|\n| 1 | 2 |\n3. Three.": "A, B, x, y, 1, 2, 3. Three.",  # and a table
+        "Hi\n  7. That is the total.": "Hi, 7. That is the total.",  # indentation before a kept number is not text
     }
+    # the "1." line is held to its end only up to a length cap, measured without its indentation
+    at_cap, over = "Hi\n  1. " + "a" * 253 + "\n2. B", "Hi\n  1. " + "a" * 254 + "\n2. B"  # 256 and 257 characters
+    cases.update({at_cap: "Hi, " + "a" * 253 + ", B", over: "Hi, 1. " + "a" * 254 + ", 2. B"})
     for text, want in cases.items():
-        for piece in (0, 1, 3):  # whole, or arriving in small pieces: the same text
-            assert _spoken(text, piece) == want, (text, piece, _spoken(text, piece))
+        for piece in (0, 1, 2, 3, 7):  # whole, or arriving in small pieces: the same text
+            assert _spoken(text, piece) == want, (text[:60], piece, _spoken(text, piece)[:80])
     return {"line_numbers": len(cases)}
 
 
@@ -110,21 +124,27 @@ def check_punctuation_only_continuation() -> dict:
                 return [{"choices": [{"index": 0, "delta": {"content": "Let me check that."}, "finish_reason": "stop"}]}]
             if last.endswith("Let me check that."):  # the primary final continuation
                 return [{"choices": [{"index": 0, "delta": {"content": primary}, "finish_reason": "stop"}]}]
-            assert FINAL_NOTE_AFTER_OPENER in last and "Let me check that." not in last, last[-140:]  # the rescue
+            # the rescue: its prefix ends where the thinking closes, with nothing of the dropped call after it
+            assert FINAL_NOTE_AFTER_OPENER in last and "Let me check that." not in last, last[-140:]
+            assert last.endswith(THINK_CLOSE_TAG + "\n\n"), last[-40:]
             return [{"choices": [{"index": 0, "delta": {"content": "The answer is 42."}, "finish_reason": "stop"}]}]
         return _start_sse_server(reply)
 
     cfg = load_dual(**{**ENGINE, "first_segment": "speak_first", "first_think_tokens": 200, "think_first_tokens": 300})
     out = {}
-    for primary, rescued in (("。", True), ("...", True), (" Yes.", False)):
+    for primary, rescued in (("。", True), ("...", True), ("*", True), ("**", True), (" Yes.", False)):
         srv, url, _ = server(primary)
         adapter = OpenAIChatAdapter(url, text=ScriptedThinker())
         try:
             turn = DualTurn(adapter, cfg, USER, think=True)
-            _drive_turn(turn)
+            sent = _sent_per_call(turn)
             assert turn.final_rescued == rescued, (primary, turn.describe())
-            assert ("The answer is 42." in turn.committed) == rescued, (primary, turn.committed)
-            assert turn.committed.startswith("Let me check that."), turn.committed
+            if rescued:  # only the opening and the retry: nothing of the dropped call is kept or spoken
+                assert turn.committed == "Let me check that.The answer is 42.", (primary, turn.committed)
+                assert sent == ["Let me check that.", "The answer is 42."], (primary, sent)
+                assert [c.reason for c in turn.calls] == ["speak_first", "final", "final_rescue"], turn.calls
+            else:
+                assert "".join(sent) == turn.committed == "Let me check that. Yes.", (primary, turn.committed, sent)
             out[primary.strip()] = "rescued" if rescued else "kept"
         finally:
             adapter.close(); srv.shutdown(); srv.server_close()
@@ -152,6 +172,12 @@ def check_realtime_switches() -> dict:
     default = asyncio.run(started())
     assert default.policy.max_continuation_tokens == load_dual().policy.max_continuation_tokens  # unchanged
     assert asyncio.run(started("--max-continuation", "4096")).policy.max_continuation_tokens == 4096
+    try:
+        asyncio.run(started("--max-continuation", "0"))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a zero answer budget must be rejected, not replaced by the default")
 
     async def turn_languages() -> list:
         seen: list = []

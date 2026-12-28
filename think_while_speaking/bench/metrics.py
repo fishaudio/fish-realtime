@@ -175,9 +175,9 @@ class SimPlaybackSink:
 
 
 def server_root(engine_url: str) -> str:
-    """The server's root URL: ``engine_url`` without a trailing ``/v1``."""
-    base = engine_url.rstrip("/")
-    return base[:-3] if base.endswith("/v1") else base
+    """The server's root URL: ``engine_url`` without a trailing ``/v1`` (or ``/v1/chat/completions``)."""
+    base = engine_url.rstrip("/").removesuffix("/chat/completions")
+    return base.removesuffix("/v1")
 
 
 async def scrape_prometheus(http: aiohttp.ClientSession, engine_url: str) -> dict[str, float] | None:

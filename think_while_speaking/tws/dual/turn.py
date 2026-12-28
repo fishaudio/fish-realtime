@@ -178,6 +178,7 @@ class DualTurn(Articulation):
         self.closed_by: str | None = None  # "model" (</think>), "limit" (max_think) or "unmasked" (engine)
         self.answer = AnswerText(list(self.vocab.controls), config.hold_chars, self.vocab)
         self.opening_chars = 0  # length of the sealed opening in ``committed``
+        self.opening_answer: AnswerText | None = None  # the answer as the opening left it (a rescue restarts there)
         tool_followup = bool(self.history and self.history[-1].role == "tool")
         # Tool-result continuations resume the same user turn and must not speak a second opener.
         self.pace = Pace(config, config.policy.first_segment == "speak_first" and not tool_followup)

@@ -101,10 +101,13 @@ def _load_records(rdir: Path, mode: str, by_suite: dict[str, list[BenchItem]], s
             path = rdir / suite / mode / f"{safe_name(it.item_id)}.json"
             try:
                 rec = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
-            except ValueError:
-                rec = None  # a record that cannot be read is no record
+            except (OSError, ValueError):
+                rec = None
+            if not isinstance(rec, dict):
+                rec = None  # a record that cannot be read, or is no record at all, is a missing one
             if rec is not None:
-                prints.add((rec.get("config_meta") or {}).get("fingerprint"))
+                meta = rec.get("config_meta")
+                prints.add(meta.get("fingerprint") if isinstance(meta, dict) else None)
             rows.append((it, rec))
         loaded[suite] = rows
     if len(prints) > 1:

@@ -152,6 +152,7 @@ async def run_all(args: argparse.Namespace) -> None:
     chat_url = args.thinker_url.rstrip("/")
     chat_url = chat_url if chat_url.endswith("/chat/completions") else f"{chat_url}/chat/completions"
     shared_tok, tok_kind = load_tokenizer(args.thinker_model, args.tokenizer)
+    vocab_of(shared_tok)  # the vocabulary tables, built here once: worker threads only read them
 
     plan: dict[str, tuple[DualConfig, dict[str, Any]]] = {}
     for mode in modes:  # every mode's configuration is checked before the first request is sent
@@ -166,9 +167,7 @@ async def run_all(args: argparse.Namespace) -> None:
             concurrency=args.concurrency, shard=args.shard,
         )
         if not args.overwrite:
-            for suite in suites:
-                check_resume(out_root / suite / mode, [safe_name(it.item_id) for it in shard_items[suite]],
-                             meta["fingerprint"])
+            check_resume(out_root, mode, meta["fingerprint"])
         plan[mode] = (cfg, meta)
 
     pool, loop = ThreadPoolExecutor(max_workers=max(2, args.concurrency)), asyncio.get_running_loop()

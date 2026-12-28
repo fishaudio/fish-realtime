@@ -110,22 +110,22 @@ def config_meta(
     }
 
 
-def check_resume(sdir: Path, names: list[str], fingerprint: str) -> None:
-    """Refuse to add items next to finished records made under another configuration."""
-    for name in names:
-        path = sdir / f"{name}.json"
-        if not path.is_file():
-            continue
+def check_resume(out_root: Path, mode: str, fingerprint: str) -> None:
+    """Refuse to add items next to finished records of ``mode`` made under another
+    configuration. Every record below ``out_root`` counts, whatever suite or shard wrote it:
+    the items about to run need not be among them."""
+    for path in sorted(out_root.glob(f"*/{mode}/*.json")):
         try:
             rec = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if rec.get("status") != "done":
+        if not isinstance(rec, dict) or rec.get("status") != "done":
             continue
-        have = (rec.get("config_meta") or {}).get("fingerprint")
+        meta = rec.get("config_meta")
+        have = meta.get("fingerprint") if isinstance(meta, dict) else None
         if have != fingerprint:
             raise SystemExit(
-                f"{sdir}: finished records were written under another configuration "
+                f"{path.parent}: finished records were written under another configuration "
                 f"(fingerprint {have!r}, this run {fingerprint!r}). Give each configuration its own "
                 "--out directory, or pass --overwrite to replace the records."
             )

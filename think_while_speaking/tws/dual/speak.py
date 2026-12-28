@@ -241,10 +241,13 @@ class Articulation(Correction):
             self._check_said()
 
     def _start_final_rescue(self) -> None:
-        """One-shot retry without repeating the opener prefix when primary final ended empty after an opener."""
+        """One-shot retry without repeating the opener prefix when primary final ended empty after an opener.
+        What that call left after the opening (a lone mark, an unclosed run) is dropped with it:
+        the answer goes back to the sealed opening, so the retry's prefix ends at ``</think>``."""
         self.final_rescued = True
         self.rescue_next = True
         self.final_contexts += 1
+        self.answer, self.sent = self.opening_answer, min(self.sent, self.opening_chars)
         close_session(self.speaker)
         self.speaker = self._fork(self._close_ids(self._final_note(after_opener=True)))
         if self.tools and hasattr(self.speaker, "enable_tools"):
@@ -351,7 +354,7 @@ class Articulation(Correction):
             call.stream, call.start, call.sent = sealed, 0, 0
             self._release(call, drain=True)
             self.answer, self.sent = sealed, call.sent
-            self.opening_chars = len(self.committed)
+            self.opening_chars, self.opening_answer = len(self.committed), sealed.copy()
         else:
             # A2 guard: never send an unpunctuated opener stub into TTS; let think/final take over cleanly.
             call.reason = "no_boundary" if speakable(full) else "empty"
@@ -389,7 +392,8 @@ class Articulation(Correction):
                 self.answer.finish()
             elif call.session is not None and not self.rescue_next:
                 self._resync()
-            self._release(call, drain=True, more=cut_short and not self.done)
+            if not self.rescue_next:  # the call a rescue replaces said nothing: none of its text leaves
+                self._release(call, drain=True, more=cut_short and not self.done)
         elif call.staged:
             if self._gate(call):
                 self.answer = call.stream  # supported: the copy becomes the answer, its text leaves

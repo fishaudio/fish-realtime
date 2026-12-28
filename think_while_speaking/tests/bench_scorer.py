@@ -71,6 +71,17 @@ def check_extraction() -> dict:
     assert extract_openbookqa_choice("It is C.", "") == "C"
     assert extract_openbookqa_choice("Vitamin B helps bones, so pick the first one.", "") is None
     assert extract_openbookqa_choice("A cat would not do that.", "") is None
+    for text, prompt, want in (  # the letter after a colon, in quotes or in emphasis marks
+            ("The answer is: B. Dogs bark.", "", "B"), ("The answer is: a dog.", OPTIONS, "B"),
+            ('The answer is "B". Dogs bark.', "", "B"), ("The answer is **a**.", "", "A"),
+            ("The answer is *a*.", "", "A"), ('The answer is "a".', "", "A"), ("Answer: (c)", "", "C"),
+            ("The correct answer is: **B**", "", "B"), ("Option: B", "", "B"), ("answer = d", "", "D"),
+            ("Option a is correct.", "", "A"), ("So the choice is a.", "", "A"), ("The choice is a dog.", OPTIONS, "B"),
+            ("My choice: a dog.", OPTIONS, "B"), ("The best option: a dog.", OPTIONS, "B"),
+            ("There is one option a person has: the dog.", OPTIONS, "B"),
+            ("The answer is a because cats purr.", "", "A"),
+            ("The answer is a*b.", "", None), ("The answer is a dog.", "", None), ('The answer is "a dog".', OPTIONS, "B")):
+        assert extract_openbookqa_choice(text, prompt) == want, (text, extract_openbookqa_choice(text, prompt))
     for text, want in (("[[4]]", 4.0), ("[[0]]", 1.0), ("4", 4.0), ("Rating: 3/5", 3.0), ("[[ 5 ]]", 5.0),
                        ("On a scale of 1 to 5, I rate this 4", None), ("[[7]]", None), ("", None)):
         assert parse_rating(text) == want, (text, parse_rating(text))
@@ -88,7 +99,8 @@ def check_denominators() -> dict:
         det = ["big_bench_audio", "voicebench_openbookqa", "mmar"]
         _write(runs, "big_bench_audio", "think_first", "nav_0", "Yes.")
         _write(runs, "big_bench_audio", "think_first", "nav_1", "", ended_by="limit")
-        _write(runs, "big_bench_audio", "think_first", "nav_2", status="error")  # nav_3: no record
+        _write(runs, "big_bench_audio", "think_first", "nav_2", status="error")
+        (runs / "big_bench_audio" / "think_first" / "nav_3.json").write_text("[]")  # no record: counted missing
         _write(runs, "voicebench_openbookqa", "think_first", "obqa_0", "The answer is a dog.")
         _write(runs, "voicebench_openbookqa", "think_first", "obqa_1", "Half an ans", ended_by="limit")
         _write(runs, "mmar", "think_first", "mm_0", "Parrot.", closed_by="limit")
@@ -128,12 +140,15 @@ def check_denominators() -> dict:
         assert limited["complete"] and limited["modes"]["think_first"]["suites"]["big_bench_audio"]["n_expected"] == 3
 
         _write(runs, "big_bench_audio", "think_first", "nav_3", "Yes.", fingerprint="f2")
-        try:
-            asyncio.run(score_suite(manifest, runs, det, ["think_first"]))
-        except SystemExit as exc:
-            assert "more than one run configuration" in str(exc), exc
-        else:
-            raise AssertionError("two configurations in one mode must not be scored together")
+        for other in (None, {"status": "done", "spoken": "Yes.", "config_meta": "none recorded"}):
+            if other:  # a finished record that names no configuration is another configuration too
+                (runs / "big_bench_audio" / "think_first" / "nav_3.json").write_text(json.dumps(other))
+            try:
+                asyncio.run(score_suite(manifest, runs, det, ["think_first"]))
+            except SystemExit as exc:
+                assert "more than one run configuration" in str(exc), exc
+            else:
+                raise AssertionError("two configurations in one mode must not be scored together")
         return {"denominators": "ok"}
 
 

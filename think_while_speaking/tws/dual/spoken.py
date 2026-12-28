@@ -9,7 +9,9 @@ text is committed (sent to TTS, recorded in the ledger, and fed back as the answ
   (``snake_case``) is part of the word;
 - a heading ``#`` or a list marker (``- ``, ``* ``, ``+ ``) at the start of a line; a number
   there (``1. ``) is a list marker only in a numbered list, which a ``2.`` line after the ``1.``
-  line confirms: a number that opens the answer (``7. That is the total.``) stays;
+  line confirms and which goes on while each line opens with the next number (blank lines
+  between items are allowed; any other line ends it): a number that opens the answer, or a
+  line after a list (``7. That is the total.``), stays;
 - Markdown tables (with ``spoken_v2=True``): confirmed by a separator row (``|---|---|``,
   ``:--- | ---:``, or single-column ``|---|``); separator rows are dropped and pipe-delimited
   header and body rows (both spaced ``| A | B |`` and compact ``|A|B|``) have their cell pipes
@@ -62,7 +64,7 @@ class SpokenText:
         self.line_start = True
         self.in_table = False  # inside a confirmed Markdown table block (separator seen)
         self.in_table_row = False  # currently parsing a confirmed table row's cells
-        self.in_list = False  # inside a confirmed numbered list
+        self.list_next = 0  # the number the next item of a confirmed numbered list carries; 0: no list
         self.held = ""  # processed text after an opening run, waiting for the closer
         self.held_raw = ""  # the raw text that produced ``held``
         self.opens: list[list] = []  # [delimiter, remaining, original length, both-flanking, position in held]
@@ -133,6 +135,7 @@ class SpokenText:
         if self.opens:
             self._give_up(drop_double=True)
         self._dropped_doubles.clear()
+        self.list_next = 0
         j = i
         while j < len(s) and s[j] in " \t":
             j += 1
@@ -146,21 +149,24 @@ class SpokenText:
 
     def _list_number(self, s: str, i: int, end: int, number: int, final: bool) -> bool | None:
         """Whether the number opening the line at ``i`` (its marker ends at ``end``) is a list
-        marker: yes inside a list, and for a ``1.`` whose next line begins ``2.``; None while
-        that next line has not arrived."""
-        if self.in_list:
+        marker: yes for the next item of the list under way, and for a ``1.`` whose next line
+        begins ``2.``; None while that next line has not arrived. The ``1.`` line is measured
+        without its indentation, which a piece boundary may or may not have left in ``s``."""
+        if self.list_next and number == self.list_next:
+            self.list_next += 1
             return True
+        self.list_next = 0
         if number != 1:
             return False
-        nl = s.find("\n", end)
+        start, nl = end - len(s[i:end].lstrip(" \t")), s.find("\n", end)
         if nl == -1:
-            return None if (not final and len(s) - i <= TABLE_HEADER_MAX) else False
-        if nl - i > TABLE_HEADER_MAX:
+            return None if (not final and len(s) - start <= TABLE_HEADER_MAX) else False
+        if nl - start > TABLE_HEADER_MAX:
             return False
         if not final and SECOND_ITEM_START.fullmatch(s, nl + 1):
             return None
-        self.in_list = bool(SECOND_ITEM.match(s, nl + 1))
-        return self.in_list
+        self.list_next = 2 if SECOND_ITEM.match(s, nl + 1) else 0
+        return bool(self.list_next)
 
     def _delimiter(self, run: str, after: str) -> None:
         ch, before = run[0], self.prev
@@ -216,6 +222,19 @@ class SpokenText:
                 continue
             if self.line_start:
                 self.in_table_row = False
+                j = i
+                while j < len(s) and s[j] in " \t":
+                    j += 1
+                if j < len(s) and s[j] == "\n":  # a blank line: the paragraph ends, a numbered list may go on
+                    while j < len(s) and s[j] in "\n \t":
+                        j += 1
+                    if self.opens:
+                        self._give_up(drop_double=self.spoken_v2)
+                    self._dropped_doubles.clear()
+                    self.in_table = False
+                    self._take(s[i:j], "")
+                    self.prev, i = "\n", j
+                    continue
                 if self.spoken_v2:
                     rem = s[i:]
                     if not final and all(c in " \t" for c in rem):
@@ -227,7 +246,7 @@ class SpokenText:
                             if self.opens:
                                 self._give_up(drop_double=True)
                             self._dropped_doubles.clear()
-                            self.in_table = True
+                            self.in_table, self.list_next = True, 0
                             end_i = len(s) if nl == -1 else nl + 1
                             self._take(s[i:end_i], "")
                             self.prev, self.line_start, i = "\n", True, end_i
@@ -272,10 +291,12 @@ class SpokenText:
                     listed = self._list_number(s, i, m.end(), int(numbered.group(1)), final)
                     if listed is None:
                         break  # "1." opens a list or is the answer itself: its next line decides
-                    if not listed:
-                        m = None  # a number that starts the sentence is text
+                    if not listed:  # a number that starts the sentence is text (its indentation is not)
+                        j = m.end() - len(m.group().lstrip(" \t"))
+                        self._take(s[i:j], "")
+                        i, m = j, None
                 elif m:
-                    self.in_list = False
+                    self.list_next = 0
                 if m:
                     if self.opens:  # a block marker ends the paragraph, and emphasis with it
                         self._give_up(drop_double=self.spoken_v2)
@@ -286,8 +307,7 @@ class SpokenText:
                 p = MARKER_START.match(s, i)
                 if p and p.end() == len(s) and not final and not numbered:
                     break  # indentation, "#", "1." or "-" at the end of the piece: wait for more
-                self.line_start = False
-                self.in_list = self.in_list and bool(numbered)
+                self.line_start, self.list_next = False, 0  # a line of text ends a numbered list
             ch = s[i]
             if self.in_table_row:
                 if ch in " \t":

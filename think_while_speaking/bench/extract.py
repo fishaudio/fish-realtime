@@ -3,9 +3,10 @@
 - ``big_bench_audio``       : official regex answer extractor;
 - ``mmar``                  : official MMAU/MMAR ``string_match``;
 - ``voicebench_openbookqa`` : multiple-choice letter extractor with a spoken-option fallback. A
-  lower-case ``a`` is the article unless punctuation or the end of the reply follows it
-  (``the answer is a.`` picks A, ``the answer is a dog`` does not), and a capital letter
-  somewhere inside a sentence is not a choice.
+  lower-case ``a`` is the article unless what follows cannot follow an article: punctuation, a
+  closing quote or emphasis mark, ``is`` / ``because``, or the end of the reply (``the answer
+  is a.`` and ``option a is correct`` pick A, ``the answer is a dog`` does not), and a capital
+  letter somewhere inside a sentence is not a choice.
 """
 
 from __future__ import annotations
@@ -28,12 +29,12 @@ _WORD_NUMS = {
 _WORD_NUM_RE = re.compile(r"\b(" + "|".join(_WORD_NUMS) + r")\b", re.I)
 
 # A choice letter after a lead-in: any capital, a lower-case b/c/d as a word, or a lower-case
-# "a" only where it cannot be the article.
-_CHOICE = r"((?:[ABCD]|[bcd])\b|a(?=[.\),:;!?]|\s*$))"
+# "a" only where it cannot be the article. The letter may be quoted, bracketed or emphasised.
+_CHOICE = r"((?:[ABCD]|[bcd])\b|a(?=[.\),:;!?\"'`]|\*+(?!\w)|\s+(?i:is|was|because|since)\b|\s*$))"
+_OPEN, _CLOSE = r"\s*[:=]?\s*\**\s*[\(\"'`]?", r"[\)\"'`]?"
 _MCQ_PATS = (
-    re.compile(r"\b(?i:the\s+(?:best|correct|right|final)\s+answer\s+is|the\s+answer\s+is|answer\s*[:=])"
-               r"\s*\**\s*\(?" + _CHOICE + r"\)?"),
-    re.compile(r"\b(?i:option|choice)(?:\s+(?i:is))?\s*\**\s*\(?" + _CHOICE + r"\)?"),
+    re.compile(r"\b(?i:the\s+(?:(?:best|correct|right|final)\s+)?answer\s+is|answer(?=\s*[:=]))" + _OPEN + _CHOICE + _CLOSE),
+    re.compile(r"\b(?i:option|choice)(?:\s+(?i:is))?" + _OPEN + _CHOICE + _CLOSE),
     re.compile(r"^\s*\**\s*\(?([ABCD])\)?[\.\):,](?:\s|$)", re.M),  # "B. dog", "B, the dog"
     re.compile(r"^\s*\**\s*\(?([ABCD])\)?\**\s*$", re.I | re.M),  # a line that is only the letter
     re.compile(r"\b([ABCD])\s+is\s+(?:the\s+)?(?:correct|right|best)\b"),
