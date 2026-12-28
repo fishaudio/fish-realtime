@@ -40,10 +40,10 @@ from typing import Any
 import aiohttp
 
 from bench import PUBLIC_SUITES
-from bench.datasets import BenchItem, load_public_suite, safe_name
+from bench.datasets import BenchItem, load_items_by_suite, safe_name
 from bench.extract import extract_bba_answer, extract_openbookqa_choice, mmar_string_match
 from bench.judge import CachedJudge, apply_judge, parse_bool, parse_rating
-from bench.metrics import ClientKvAccumulator, aggregate_server_kv
+from bench.metrics import ClientKvAccumulator, aggregate_server_kv, read_json_object
 
 __all__ = [
     "CachedJudge", "extract_bba_answer", "extract_openbookqa_choice", "limit_flags", "main",
@@ -98,13 +98,8 @@ def _load_records(rdir: Path, mode: str, by_suite: dict[str, list[BenchItem]], s
     for suite in suites:
         rows = []
         for it in by_suite.get(suite, []):
-            path = rdir / suite / mode / f"{safe_name(it.item_id)}.json"
-            try:
-                rec = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
-            except (OSError, ValueError):
-                rec = None
-            if not isinstance(rec, dict):
-                rec = None  # a record that cannot be read, or is no record at all, is a missing one
+            # a record that cannot be read, or is no record at all, is a missing one
+            rec = read_json_object(rdir / suite / mode / f"{safe_name(it.item_id)}.json")
             if rec is not None:
                 meta = rec.get("config_meta")
                 prints.add(meta.get("fingerprint") if isinstance(meta, dict) else None)
@@ -140,15 +135,7 @@ async def score_suite(
 async def _score(manifest_path: str | Path, runs_dir: str | Path, suites: list[str], modes: list[str],
                  judge: CachedJudge | None, judge_bba_mmar: bool, limit_per_suite: int) -> dict[str, Any]:
     rdir = Path(runs_dir)
-    by_suite: dict[str, list[BenchItem]] = {}
-    for it in load_public_suite(manifest_path, suites=suites):
-        by_suite.setdefault(it.suite, []).append(it)
-    absent = [s for s in suites if not by_suite.get(s)]
-    if absent:  # an empty entry would read as a suite with nothing missing
-        raise SystemExit(f"{manifest_path}: the manifest holds no items for {', '.join(absent)}; "
-                         "give --suites only suites it holds.")
-    if limit_per_suite > 0:  # the same first-N selection as the runner's --limit-per-suite
-        by_suite = {s: v[:limit_per_suite] for s, v in by_suite.items()}
+    by_suite = load_items_by_suite(manifest_path, suites, limit_per_suite)
     # Every mode is read and checked here: a mode that cannot be scored stops the command before the judge is asked.
     records = {mode: _load_records(rdir, mode, by_suite, suites) for mode in modes}
 
@@ -237,8 +224,8 @@ async def _score(manifest_path: str | Path, runs_dir: str | Path, suites: list[s
                                 sp_op_gaps.append(g)
                         sp_stall += int(stalled)
                     if has_det:
-                        ok = bool(_deterministic(suite, it, spoken))
-                        det_tot += 1; det_ok += int(ok)
+                        det_tot += 1
+                        det_ok += int(bool(_deterministic(suite, it, spoken)))
                     if wants_judge:
                         jtasks.append((it, rec))
 

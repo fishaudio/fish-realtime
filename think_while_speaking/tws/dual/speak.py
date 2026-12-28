@@ -430,9 +430,9 @@ class Articulation(Correction):
         return ok
 
     def _release(self, call: Call, drain: bool, more: bool = False) -> None:
-        """Move committed, unsent text of ``call``'s stream to ``outbox``. ``more``: the call was
-        cut at its token limit and the answer goes on, so a word the text ends in may be
-        unfinished: it stays back and leaves whole with the next call's text."""
+        """Move committed, unsent text of ``call``'s stream to ``outbox``. ``more``: the answer
+        goes on after a call that was cut at its token limit or added no token, so a word the text
+        ends in may be unfinished: it stays back and leaves whole with the next call's text."""
         own = call.stream is not self.answer
         sent = call.sent if own else self.sent
         committed = call.stream.committed

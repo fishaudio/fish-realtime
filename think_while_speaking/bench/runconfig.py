@@ -16,7 +16,7 @@ from typing import Any
 
 import aiohttp
 
-from bench.metrics import server_root
+from bench.metrics import read_json_object, server_root
 from tws.dual.config import ENGINE, PACES, DualConfig, load_dual
 from tws.model.chat_format import ByteText, CheckpointText
 
@@ -115,11 +115,8 @@ def check_resume(out_root: Path, mode: str, fingerprint: str) -> None:
     configuration. Every record below ``out_root`` counts, whatever suite or shard wrote it:
     the items about to run need not be among them."""
     for path in sorted(out_root.glob(f"*/{mode}/*.json")):
-        try:
-            rec = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(rec, dict) or rec.get("status") != "done":
+        rec = read_json_object(path)
+        if rec is None or rec.get("status") != "done":
             continue
         meta = rec.get("config_meta")
         have = meta.get("fingerprint") if isinstance(meta, dict) else None

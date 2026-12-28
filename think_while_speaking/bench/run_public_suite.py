@@ -22,8 +22,10 @@ import aiohttp
 
 from bench import PUBLIC_SUITES
 from bench.baseline import item_to_openai_messages, run_single_stream, spoken_text
-from bench.datasets import BenchItem, load_audio_16k, load_public_suite, prepare_public_suite, safe_name
-from bench.metrics import SimPlaybackSink, kv_delta, rebuffer_metrics, scrape_prometheus, summarize_usage
+from bench.datasets import BenchItem, load_audio_16k, load_items_by_suite, prepare_public_suite, safe_name
+from bench.metrics import (
+    SimPlaybackSink, kv_delta, read_json_object, rebuffer_metrics, scrape_prometheus, summarize_usage,
+)
 from bench.runconfig import (
     DEFAULT_PACE, SINGLE_STREAM_MODES, SUPPORTED_MODES, build_mode_config, check_resume, config_meta,
     load_tokenizer, reset_server_caches,
@@ -127,11 +129,8 @@ def run_tws_item(
 
 
 def _done(path: Path) -> bool:
-    try:
-        rec = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
-    except (OSError, ValueError):
-        return False
-    return isinstance(rec, dict) and rec.get("status") == "done"
+    rec = read_json_object(path)
+    return rec is not None and rec.get("status") == "done"
 
 
 async def run_all(args: argparse.Namespace) -> None:
@@ -142,14 +141,7 @@ async def run_all(args: argparse.Namespace) -> None:
     if args.max_tokens <= 0:
         raise SystemExit(f"--max-tokens must be positive (got {args.max_tokens})")
     manifest = Path(args.manifest) if args.manifest else prepare_public_suite(args.cache_dir, suites)
-    by_suite: dict[str, list[BenchItem]] = {}
-    for it in load_public_suite(manifest, suites=suites):
-        by_suite.setdefault(it.suite, []).append(it)
-    absent = [s for s in suites if not by_suite.get(s)]
-    if absent:
-        raise SystemExit(f"{manifest}: the manifest holds no items for {', '.join(absent)}; give --suites only suites it holds.")
-    if args.limit_per_suite > 0:
-        by_suite = {s: v[: args.limit_per_suite] for s, v in by_suite.items()}
+    by_suite = load_items_by_suite(manifest, suites, args.limit_per_suite)
     shard_items = {s: [it for i, it in enumerate(by_suite.get(s, [])) if (i % shard_cnt) == shard_idx] for s in suites}
 
     out_root = Path(args.out); out_root.mkdir(parents=True, exist_ok=True)

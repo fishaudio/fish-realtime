@@ -26,6 +26,15 @@ _KV_KEYS = (
 )
 
 
+def read_json_object(path: Path) -> dict[str, Any] | None:
+    """The JSON object stored in ``path``; None when it is missing, unreadable or not an object."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def estimate_tokens(text: str) -> int:
     """Lightweight CJK + word token count fallback when no HF tokenizer is loaded."""
     if not text:
@@ -220,19 +229,16 @@ def aggregate_server_kv(runs_dir: Path, mode: str, fingerprint: str | None = Non
     """Sum the per-shard server counter deltas of ``mode``. With ``fingerprint``, only files
     written under that run configuration count: one that names another, or none (left by an
     older run), is left out."""
-    files = []
+    deltas = []
     for path in sorted(runs_dir.glob(f"server_kv_metrics_{mode}_shard*.json")):
-        try:
-            d = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(d, dict) and (fingerprint is None or d.get("fingerprint") == fingerprint):
-            files.append(d)
-    if not files:
+        d = read_json_object(path)
+        if d is not None and (fingerprint is None or d.get("fingerprint") == fingerprint):
+            deltas.append(d)
+    if not deltas:
         return None
     hits = queries = prompt = uncached = gen = preempt = reqs = 0.0
     items, walls = 0, []
-    for d in files:
+    for d in deltas:
         hits += float(d.get("prefix_cache_hits_tokens") or 0.0)
         queries += float(d.get("prefix_cache_queries_tokens") or 0.0)
         prompt += float(d.get("prompt_tokens_total") or 0.0)
@@ -243,8 +249,8 @@ def aggregate_server_kv(runs_dir: Path, mode: str, fingerprint: str | None = Non
         items += int(d.get("items_run") or 0)
         walls.append(float(d.get("wall_s") or 0.0))
     return {
-        "shards": len(files), "items_run": items,
-        "partial_shards": sum(1 for d in files if d.get("items_skipped")),
+        "shards": len(deltas), "items_run": items,
+        "partial_shards": sum(1 for d in deltas if d.get("items_skipped")),
         "vllm_completed_requests_per_item": round(reqs / items, 2) if items else None,
         "prefix_cache_hit_rate_pct": round(100.0 * hits / queries, 2) if queries > 0 else None,
         "prompt_tokens_per_item": round(prompt / items, 1) if items else None,

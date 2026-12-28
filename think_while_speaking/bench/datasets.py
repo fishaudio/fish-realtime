@@ -307,3 +307,18 @@ def load_public_suite(manifest_path: str | Path, suites: Sequence[str] | None = 
                         gold=gold, metadata=meta,
                     ))
     return out
+
+
+def load_items_by_suite(manifest_path: str | Path, suites: Sequence[str], limit_per_suite: int = 0) -> dict[str, list[BenchItem]]:
+    """The items of each of ``suites``, the first ``limit_per_suite`` of them when it is positive.
+    The runner and the scorer both select items here. A suite the manifest lacks stops the command."""
+    by_suite: dict[str, list[BenchItem]] = {}
+    for it in load_public_suite(manifest_path, suites=suites):
+        by_suite.setdefault(it.suite, []).append(it)
+    absent = [s for s in suites if not by_suite.get(s)]
+    if absent:  # an empty entry would read as a suite with nothing missing
+        raise SystemExit(f"{manifest_path}: the manifest holds no items for {', '.join(absent)}; "
+                         "give --suites only suites it holds.")
+    if limit_per_suite > 0:
+        by_suite = {s: v[:limit_per_suite] for s, v in by_suite.items()}
+    return by_suite
