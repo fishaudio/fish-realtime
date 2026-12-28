@@ -217,11 +217,17 @@ def kv_delta(before: dict[str, float] | None, after: dict[str, float] | None,
 
 
 def aggregate_server_kv(runs_dir: Path, mode: str, fingerprint: str | None = None) -> dict[str, Any] | None:
-    """Sum the per-shard server counter deltas of ``mode``; with ``fingerprint``, files written
-    under another run configuration are left out."""
-    loaded = [json.loads(f.read_text(encoding="utf-8"))
-              for f in sorted(runs_dir.glob(f"server_kv_metrics_{mode}_shard*.json"))]
-    files = [d for d in loaded if fingerprint is None or d.get("fingerprint") in (None, fingerprint)]
+    """Sum the per-shard server counter deltas of ``mode``. With ``fingerprint``, only files
+    written under that run configuration count: one that names another, or none (left by an
+    older run), is left out."""
+    files = []
+    for path in sorted(runs_dir.glob(f"server_kv_metrics_{mode}_shard*.json")):
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict) and (fingerprint is None or d.get("fingerprint") == fingerprint):
+            files.append(d)
     if not files:
         return None
     hits = queries = prompt = uncached = gen = preempt = reqs = 0.0

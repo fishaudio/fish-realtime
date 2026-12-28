@@ -128,9 +128,10 @@ def run_tws_item(
 
 def _done(path: Path) -> bool:
     try:
-        return path.is_file() and json.loads(path.read_text(encoding="utf-8")).get("status") == "done"
+        rec = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
     except (OSError, ValueError):
         return False
+    return isinstance(rec, dict) and rec.get("status") == "done"
 
 
 async def run_all(args: argparse.Namespace) -> None:

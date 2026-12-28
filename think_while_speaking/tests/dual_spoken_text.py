@@ -106,6 +106,20 @@ def check_word_stays_whole() -> dict:
                       USER, think=True)
     sent = _sent_per_call(paused)
     assert sent[0] == "Let me think" and "".join(sent) == paused.committed == "Let me think about it.", sent
+    # a held call (the content gate) that passes its check keeps the word whole as well
+    gated = DualTurn(ByteTape("The big Starburst wins. Done."), config(**cut, content_gate=True), USER, think=True)
+    gated._gate = lambda call: True
+    sent = _sent_per_call(gated)
+    assert "".join(sent) == gated.committed == "The big Starburst wins. Done.", (gated.committed, sent)
+    assert any(c.kind == "think" and c.tokens == 12 and c.text.endswith("Star") for c in gated.calls), gated.calls
+    assert not any(s.endswith("Star") or s.startswith("burst") for s in sent), sent
+    # a correction is written whole, its token limit is its own length: its last word is not held back
+    turn = DualTurn(ByteTape("One two. " + "and so on " * 6), config(**{**cut, "max_segment_tokens": 30}), USER, think=False)
+    first = turn.step_answer()
+    turn.correction, turn.said_check = {"text": "Actually it is nine", "how": "sentence", "last": "."}, {}
+    second = turn.step_answer()
+    assert (first, second) == ("One two.", " Actually it is nine"), (first, second)
+    assert turn.calls[-1].reason == "correction" and not turn.done, turn.calls[-1]
     # the word a turn ends in is sent: nothing is left behind when the answer is over
     turn = DualTurn(ByteTape("The big Star"), config(**cut), USER, think=False)
     sent = _sent_per_call(turn)

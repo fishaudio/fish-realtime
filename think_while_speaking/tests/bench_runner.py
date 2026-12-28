@@ -202,6 +202,7 @@ def check_runner_loopback() -> dict:
                          json.dumps({"status": "done", "config_meta": same})):  # none of these is a foreign finished record
                 (other / "x.json").write_text(body)
                 runconfig.check_resume(shards, "think_first", same["fingerprint"])
+                assert runner._done(other / "x.json") == body.startswith('{"status": "done"'), body  # and only the last is finished
             (other / "x.json").write_text(json.dumps({"status": "done", "config_meta": "old"}))  # finished, no fingerprint
             assert "another configuration" in _stops(lambda: runconfig.check_resume(shards, "think_first", same["fingerprint"]))
 

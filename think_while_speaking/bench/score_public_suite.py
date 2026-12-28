@@ -269,6 +269,9 @@ async def score_suite(
                 "opener_to_sub_gap_p50_ms": round(1000.0 * (_pct(sp_op_gaps, 50) or 0.0), 1) if sp_op_gaps else None,
                 "opener_to_sub_gap_p90_ms": round(1000.0 * (_pct(sp_op_gaps, 90) or 0.0), 1) if sp_op_gaps else None,
                 "ctrl_leaks_total": sp["ctrl_leaks"], "errors_total": sp["n_err"],
+                # every scored suite, MMAR included: for a reader that counts all items at once
+                "all_suites_ctrl_leaks_total": sum(v["ctrl_leaks"] for v in mode_out["suites"].values()),
+                "all_suites_errors_total": sum(v["n_err"] for v in mode_out["suites"].values()),
             }
             if "mmar" in mode_out["suites"]:
                 ms = mode_out["suites"]["mmar"]

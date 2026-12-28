@@ -19,7 +19,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from bench.judge import CachedJudge, parse_rating
+from bench.metrics import aggregate_server_kv
 from bench.score_public_suite import extract_openbookqa_choice, limit_flags, main as score_main, score_suite
+from scripts.gen_benchmark_figures import all_suite_totals
 
 SUITES = ["big_bench_audio", "voicebench_openbookqa", "mmar", "audiomc", "voicebench_alpacaeval"]
 OPTIONS = "Pick:\nA. cat\nB. dog"
@@ -117,6 +119,10 @@ def check_denominators() -> dict:
         assert (sp["n_expected"], sp["n_missing"], sp["n_done"], sp["errors_total"]) == (6, 1, 4, 1), sp
         assert (sp["n_answer_limit_empty"], sp["n_answer_limit_nonempty"], sp["ctrl_leaks_total"]) == (1, 1, 0), sp
         assert (iso["ctrl_leaks"], iso["n_think_limit_nonempty"], iso["n_err"]) == (1, 1, 0), iso
+        # the totals over every suite stand next to the speech-only ones, for a header that counts both
+        assert (sp["all_suites_errors_total"], sp["all_suites_ctrl_leaks_total"]) == (1, 1), sp
+        assert all_suite_totals(sp) == (1, 1)
+        assert all_suite_totals({"errors_total": 4, "ctrl_leaks_total": 2}) == (4, 2)  # a summary written before the split
         # nothing was measured between segments: null, not a perfect zero
         for key in ("rebuffer_turn_rate_all_100ms_pct", "rebuffer_turn_rate_multi_seg_100ms_pct", "gap_all_mean_ms",
                     "rebuffer_stalled_turns_100ms"):
@@ -150,6 +156,21 @@ def check_denominators() -> dict:
             else:
                 raise AssertionError("two configurations in one mode must not be scored together")
         return {"denominators": "ok"}
+
+
+def check_server_kv() -> dict:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        counters = {"prefix_cache_hits_tokens": 10.0, "prefix_cache_queries_tokens": 40.0, "items_run": 2, "wall_s": 1.0}
+        (root / "server_kv_metrics_think_first_shard0.json").write_text(json.dumps({**counters, "fingerprint": "f1"}))
+        (root / "server_kv_metrics_think_first_shard1.json").write_text(json.dumps(counters))  # left by an older run
+        (root / "server_kv_metrics_think_first_shard2.json").write_text(json.dumps({**counters, "fingerprint": "f2"}))
+        (root / "server_kv_metrics_think_first_shard3.json").write_text("[]")
+        mine = aggregate_server_kv(root, "think_first", "f1")
+        assert (mine["shards"], mine["items_run"]) == (1, 2), mine  # only the files of this configuration
+        assert aggregate_server_kv(root, "think_first", "f9") is None
+        assert aggregate_server_kv(root, "think_first")["shards"] == 3  # no configuration asked for: every file
+    return {"server_kv": "ok"}
 
 
 def check_judge() -> dict:
@@ -233,7 +254,7 @@ def check_judge() -> dict:
 
 
 def main() -> None:
-    out = {**check_extraction(), **check_denominators(), **check_judge()}
+    out = {**check_extraction(), **check_denominators(), **check_server_kv(), **check_judge()}
     print("bench_scorer smoke: ok", out)
 
 

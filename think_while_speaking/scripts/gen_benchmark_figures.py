@@ -53,6 +53,14 @@ def _int_hu(val: float | None) -> int:
     return 0 if val is None else int(Decimal(str(val)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
+def all_suite_totals(ov: dict[str, Any]) -> tuple[int, int]:
+    """Failed runs and control-tag leaks of a mode over every suite, MMAR included. ``errors_total`` and
+    ``ctrl_leaks_total`` count the speech-interactive suites alone; a summary written before that split
+    has only those two keys, and there they cover every suite."""
+    return (ov.get("all_suites_errors_total", ov.get("errors_total", 0)),
+            ov.get("all_suites_ctrl_leaks_total", ov.get("ctrl_leaks_total", 0)))
+
+
 def extract_row(summary: dict[str, Any], mode: str, label: str, tag: str, tone: str, highlight: bool) -> dict[str, Any]:
     md = summary["modes"][mode]
     s = md["suites"]
@@ -69,6 +77,7 @@ def extract_row(summary: dict[str, Any], mode: str, label: str, tag: str, tone: 
     obqa = s["voicebench_openbookqa"].get("det_acc_pct")
     mmar = mm.get("judge_acc_pct", mm.get("det_acc_pct"))
 
+    errors, leaks = all_suite_totals(ov)
     speech_vals = [v for v in (bba, amc, alp_pct, com_pct, obqa) if v is not None]
     avg5 = sum(speech_vals) / len(speech_vals) if len(speech_vals) == 5 else None
 
@@ -80,7 +89,7 @@ def extract_row(summary: dict[str, Any], mode: str, label: str, tag: str, tone: 
         "stall_mseg": ov.get("rebuffer_turn_rate_multi_seg_100ms_pct"),
         "kv_hit": kv.get("prefix_cache_hit_rate_pct"), "reqs": ov.get("speech_client_requests_per_item"),
         "n_speech": ov.get("n_done", 0), "n_mmar": mm.get("n_done", 0),
-        "errors": ov.get("errors_total", 0), "leaks": ov.get("ctrl_leaks_total", 0),
+        "errors": errors, "leaks": leaks,
         "meta": md.get("protocol_meta") or {},
         "suites": {
             k: {
