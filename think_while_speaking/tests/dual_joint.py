@@ -194,8 +194,10 @@ def check_whitespace_tail() -> dict:
 
 
 def check_unspeakable_tail() -> dict:
-    """An answer ending in an emoji after its last sentence: the emoji is never a TTS chunk."""
-    turn, chunks, _ = drive(TapeThinker("巴黎。🇫🇷"), "serial", min_segment_tokens=1)
+    """An answer ending in an emoji after its last sentence: the emoji is never a TTS chunk.
+    (``think_first``: after a ``speak_first`` opener, a continuation with nothing that can be
+    spoken is an empty one and gets the one-shot rescue, see ``tests.dual_spoken_text``.)"""
+    turn, chunks, _ = drive(TapeThinker("巴黎。🇫🇷"), "serial", min_segment_tokens=1, first_segment="think_first")
     texts = [c.text for c in chunks]
     assert turn.committed == "巴黎。🇫🇷" and "".join(texts) == "巴黎。" and all(map(speakable, texts)), (turn.committed, texts)
     return {"unspeakable_tail": texts}

@@ -27,6 +27,8 @@ ENGINE = {"joint": "serial", "listen_ahead": False, "first_segment": "think_firs
           "first_think_tokens": 240, "think_first_tokens": 320, "pace_tokens": 80, "pace_max_tokens": 128,
           "first_min_segment_tokens": 8, "min_segment_tokens": 16, "emit_min_chars": 8,
           "opener_max_tokens": 20, "opener_grace_tokens": 12, "content_gate": False}
+# First-thought gates by name: (``first_think_tokens``, ``think_first_tokens``).
+PACES = {"240/320": (240, 320), "120/160": (120, 160), "80/120": (80, 120)}
 
 DEFAULT_SIMPLE_TURNS: tuple[str, ...] = (
     # Chinese

@@ -49,7 +49,7 @@ def control_vocab(source) -> dict[str, int]:
     tokenizer = getattr(source, "tokenizer", source)
     if hasattr(tokenizer, "get_added_vocab"):
         return dict(tokenizer.get_added_vocab())
-    return dict(source.token_to_id)  # the mock adapter
+    return dict(getattr(source, "token_to_id", {}))  # the mock adapter, a byte-level tokenizer
 
 
 class Vocab:
@@ -93,8 +93,14 @@ class Vocab:
 
 
 @lru_cache(maxsize=8)
+def _vocab(source) -> Vocab:
+    return Vocab(source)
+
+
 def vocab_of(adapter) -> Vocab:
-    return Vocab(adapter)
+    """The byte view of ``adapter``'s vocabulary. Adapters built on one tokenizer object
+    (``adapter.text``) share one view: its tables cover the whole vocabulary and are built once."""
+    return _vocab(getattr(adapter, "text", None) or adapter)
 
 
 @lru_cache(maxsize=8)

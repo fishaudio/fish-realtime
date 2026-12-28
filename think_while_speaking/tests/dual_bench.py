@@ -231,7 +231,7 @@ def check_public_bench_loopback() -> dict:
                 "--thinker-url", f"http://127.0.0.1:{srv.server_address[1]}/v1",
                 "--tokenizer", "none", "--manifest", str(manifest), "--out", str(runs_dir),
                 "--suites", "big_bench_audio,voicebench_openbookqa,mmar",
-                "--modes", "no_think,native,think_first,speak_first", "--concurrency", "2",
+                "--modes", "no_think,native,think_first,speak_first", "--concurrency", "2", "--no-cache-reset",
             ])
             asyncio.run(run_all(args))
             assert saw_en_control[0], "expected English control prompts on item.lang='en'"

@@ -33,8 +33,9 @@ class RealtimeSession(RealtimeProto):
     """One OpenAI Realtime call driven by ``AsyncATD`` + Training-Free ``DualEngine``."""
 
     def __init__(self, ws: web.WebSocketResponse, detector: AsyncATD, adapter, config: DualConfig,
-                 tts, instructions: str = INSTRUCTIONS, think: bool = True) -> None:
+                 tts, instructions: str = INSTRUCTIONS, think: bool = True, language: str | None = None) -> None:
         self.ws, self.detector, self.adapter, self.tts, self.think = ws, detector, adapter, tts, think
+        self.language = language  # control-prompt language ("zh" / "en"); None: detected per turn
         self.config = dataclasses.replace(config, system_prompt=instructions).validate()
         self.id = new_id("sess")
         self.instructions = instructions
@@ -272,7 +273,8 @@ class RealtimeSession(RealtimeProto):
         r = Reply(self.generation, user)
         with self.lock:
             self.live_replies[r.generation] = r
-        self.engine.start(r.generation, list(self.history), self.think, self.config, tools=self.tools)
+        self.engine.start(r.generation, list(self.history), self.think, self.config, tools=self.tools,
+                          language=self.language)
         r.task = asyncio.create_task(self._drive_reply(r))
         return r
 
@@ -290,7 +292,8 @@ class RealtimeSession(RealtimeProto):
             r.sent_at.clear()
             r.clips = asyncio.Queue()
             self.live_replies[r.generation] = r
-        self.engine.start(r.generation, list(self.history), self.think, self.config, tools=self.tools)
+        self.engine.start(r.generation, list(self.history), self.think, self.config, tools=self.tools,
+                          language=self.language)
 
     async def _commit(self, r: Reply) -> None:
         self.reply, self.draft = r, None

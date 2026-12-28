@@ -7,7 +7,9 @@ text is committed (sent to TTS, recorded in the ledger, and fed back as the answ
 - emphasis delimiter runs (``*``, ``_``), paired by CommonMark flanking rules with local
   exceptions: ``2**3`` / ``x*y`` are operators and an ``_`` inside an ASCII identifier
   (``snake_case``) is part of the word;
-- a heading ``#`` or a list marker (``- ``, ``* ``, ``+ ``, ``1. ``) at the start of a line;
+- a heading ``#`` or a list marker (``- ``, ``* ``, ``+ ``) at the start of a line; a number
+  there (``1. ``) is a list marker only in a numbered list, which a ``2.`` line after the ``1.``
+  line confirms: a number that opens the answer (``7. That is the total.``) stays;
 - Markdown tables (with ``spoken_v2=True``): confirmed by a separator row (``|---|---|``,
   ``:--- | ---:``, or single-column ``|---|``); separator rows are dropped and pipe-delimited
   header and body rows (both spaced ``| A | B |`` and compact ``|A|B|``) have their cell pipes
@@ -32,6 +34,9 @@ ASCII_ALNUM = re.compile(r"[A-Za-z0-9]")
 
 LINE_MARKER = re.compile(r"[ \t]*(?:#{1,6}[ \t]+|[-*+][ \t]+|\d{1,3}[.)][ \t]+)")
 MARKER_START = re.compile(r"[ \t]*(?:#{1,6}|[-*+]|\d{1,3}[.)]?)?")  # a prefix that may still become a marker
+NUMBER_MARKER = re.compile(r"[ \t]*(\d{1,3})[.)][ \t]+")
+SECOND_ITEM = re.compile(r"[ \t\n]*2[.)][ \t]+")  # the line that confirms a numbered list
+SECOND_ITEM_START = re.compile(r"[ \t\n]*(?:2[.)]?)?")  # a prefix that may still become it
 TABLE_SEP_RE = re.compile(
     r"^[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*\|[ \t]*|\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)+\|?[ \t]*)$"
 )
@@ -57,6 +62,7 @@ class SpokenText:
         self.line_start = True
         self.in_table = False  # inside a confirmed Markdown table block (separator seen)
         self.in_table_row = False  # currently parsing a confirmed table row's cells
+        self.in_list = False  # inside a confirmed numbered list
         self.held = ""  # processed text after an opening run, waiting for the closer
         self.held_raw = ""  # the raw text that produced ``held``
         self.opens: list[list] = []  # [delimiter, remaining, original length, both-flanking, position in held]
@@ -137,6 +143,24 @@ class SpokenText:
         self.in_table_row = True
         self.prev, self.line_start = "|", False
         return j
+
+    def _list_number(self, s: str, i: int, end: int, number: int, final: bool) -> bool | None:
+        """Whether the number opening the line at ``i`` (its marker ends at ``end``) is a list
+        marker: yes inside a list, and for a ``1.`` whose next line begins ``2.``; None while
+        that next line has not arrived."""
+        if self.in_list:
+            return True
+        if number != 1:
+            return False
+        nl = s.find("\n", end)
+        if nl == -1:
+            return None if (not final and len(s) - i <= TABLE_HEADER_MAX) else False
+        if nl - i > TABLE_HEADER_MAX:
+            return False
+        if not final and SECOND_ITEM_START.fullmatch(s, nl + 1):
+            return None
+        self.in_list = bool(SECOND_ITEM.match(s, nl + 1))
+        return self.in_list
 
     def _delimiter(self, run: str, after: str) -> None:
         ch, before = run[0], self.prev
@@ -243,6 +267,15 @@ class SpokenText:
                                     i = self._enter_table_row(s, i)
                                     continue
                 m = LINE_MARKER.match(s, i)
+                numbered = NUMBER_MARKER.fullmatch(m.group()) if m else None
+                if numbered:
+                    listed = self._list_number(s, i, m.end(), int(numbered.group(1)), final)
+                    if listed is None:
+                        break  # "1." opens a list or is the answer itself: its next line decides
+                    if not listed:
+                        m = None  # a number that starts the sentence is text
+                elif m:
+                    self.in_list = False
                 if m:
                     if self.opens:  # a block marker ends the paragraph, and emphasis with it
                         self._give_up(drop_double=self.spoken_v2)
@@ -251,9 +284,10 @@ class SpokenText:
                     self.prev, self.line_start, i = m.group()[-1], False, m.end()
                     continue
                 p = MARKER_START.match(s, i)
-                if p and p.end() == len(s) and not final:
+                if p and p.end() == len(s) and not final and not numbered:
                     break  # indentation, "#", "1." or "-" at the end of the piece: wait for more
                 self.line_start = False
+                self.in_list = self.in_list and bool(numbered)
             ch = s[i]
             if self.in_table_row:
                 if ch in " \t":

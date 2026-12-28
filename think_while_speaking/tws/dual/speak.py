@@ -50,6 +50,15 @@ def fork(session: Session) -> Session:
     return Session.from_snapshot(session.adapter, live)
 
 
+def word_tail(text: str) -> int:
+    """Length of the ASCII word (letters, inner ``'`` and ``-``) that ``text`` ends in, 0 if none:
+    the next token may still continue it."""
+    n = 0
+    while n < len(text) and text[-1 - n].isascii() and (text[-1 - n].isalpha() or text[-1 - n] in "'-"):
+        n += 1
+    return n
+
+
 def close_session(session) -> None:
     """Release an engine stream behind a dropped session; local sessions are no-ops."""
     close = getattr(session, "close", None)
@@ -272,6 +281,11 @@ class Articulation(Correction):
         """The turn end may be decoded once the model has said something beyond the opening."""
         return self.spoken() or bool(self.answer.preview(b"")[self.opening_chars:].strip())
 
+    def _continued(self) -> bool:
+        """The answer holds text after the opening that can be spoken: the test a TTS chunk
+        passes (``speakable``). A lone punctuation mark is nothing said."""
+        return speakable(self.answer.preview(b"")[self.opening_chars:])
+
     def _opener_clause_min(self) -> int:
         return max(4, self.config.emit_min_chars // 2)
 
@@ -348,6 +362,7 @@ class Articulation(Correction):
             self._finish_opener(call)
             self.calls.append(self._record(call))
             return
+        cut_short = not call.ended and len(call.ids) >= call.limit  # stopped by its token limit, anywhere
         if call.kind == "think":
             close_session(call.session)  # a fork: an engine stream behind it is released now
         if call.kind in ("final", "answer"):
@@ -361,7 +376,7 @@ class Articulation(Correction):
                     self._skip_correction()
                 elif call.ended and self.correction is not None and self._correction_ids():
                     self.correction["how"] = self.correction["how"] or "forced_eos"  # it comes first, after a dash
-                elif (call.ended and call.kind == "final" and self.opening_chars > 0 and not self._end_ok()
+                elif (call.ended and call.kind == "final" and self.opening_chars > 0 and not self._continued()
                       and not self.final_rescued and self.continuation_tokens < pol.max_continuation_tokens):
                     self._start_final_rescue()
                 elif call.ended:
@@ -374,13 +389,13 @@ class Articulation(Correction):
                 self.answer.finish()
             elif call.session is not None and not self.rescue_next:
                 self._resync()
-            self._release(call, drain=True)
+            self._release(call, drain=True, more=cut_short and not self.done)
         elif call.staged:
             if self._gate(call):
                 self.answer = call.stream  # supported: the copy becomes the answer, its text leaves
                 self._release(call, drain=True)
         else:
-            self._release(call, drain=True)
+            self._release(call, drain=True, more=cut_short)  # made while F thinks: the answer goes on
         self.calls.append(self._record(call))
 
     def _gate(self, call: Call) -> bool:
@@ -404,14 +419,16 @@ class Articulation(Correction):
         call.verdict = "/".join(verdicts)
         return ok
 
-    def _release(self, call: Call, drain: bool) -> None:
-        """Move committed, unsent text of ``call``'s stream to ``outbox``."""
+    def _release(self, call: Call, drain: bool, more: bool = False) -> None:
+        """Move committed, unsent text of ``call``'s stream to ``outbox``. ``more``: the call was
+        cut at its token limit and the answer goes on, so a word the text ends in may be
+        unfinished: it stays back and leaves whole with the next call's text."""
         own = call.stream is not self.answer
         sent = call.sent if own else self.sent
         committed = call.stream.committed
         pending = committed[sent:]
         if drain:
-            cut = len(pending)
+            cut = len(pending) - (word_tail(pending) if more else 0)
         elif sent > 0 and call.marks != SENTENCE_END:
             # Audio is already playing: split on full sentences early, or hold commas until a natural phrase forms.
             cut = last_mark(pending, committed[:sent], SENTENCE_END)

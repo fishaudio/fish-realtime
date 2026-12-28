@@ -17,6 +17,7 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from tws.dual.browser import BrowserMic, BrowserPlayer, pcm16
+from tws.dual.config import PACES
 from tws.dual.live import LiveSession
 from tws.dual.media import RATE, Clock, PCMPlayer, Timeline
 from tws.dual.stt import FishStt
@@ -25,7 +26,6 @@ from tws.policy.config import FIRST_SEGMENT_MODES
 PAGE = Path(__file__).with_name("web.html")
 OUT_ROOT = "recordings"
 HEADER = struct.Struct("<IIII")  # generation, segment, sample offset in the generation, sample count
-PACES = {"240/320": (240, 320), "120/160": (120, 160), "80/120": (80, 120)}
 
 
 def set_pace(live: LiveSession, preset: str) -> None:

@@ -46,16 +46,20 @@ class ClientKvAccumulator:
     """Aggregates per-item client SSE ``kv_usage`` with ``<1024`` / ``>=1024`` prompt buckets."""
 
     def __init__(self) -> None:
-        self.items = self.p_sum = self.c_sum = 0
+        self.items = self.p_sum = self.c_sum = self.unknown = 0
         self.lt_n = self.lt_p = self.lt_c = 0
         self.ge_n = self.ge_p = self.ge_c = 0
 
     def add(self, ku: dict[str, Any] | None) -> None:
         if not isinstance(ku, dict) or ku.get("total_prompt_tokens") is None:
             return
-        pt, ct = int(ku.get("total_prompt_tokens") or 0), int(ku.get("total_cached_tokens") or 0)
+        pt = int(ku.get("total_prompt_tokens") or 0)
         if pt <= 0:
             return
+        if ku.get("total_cached_tokens") is None:  # the server reported no cached-token count
+            self.unknown += 1
+            return
+        ct = int(ku["total_cached_tokens"])
         self.items += 1; self.p_sum += pt; self.c_sum += ct
         if pt < 1024:
             self.lt_n += 1; self.lt_p += pt; self.lt_c += ct
@@ -64,9 +68,9 @@ class ClientKvAccumulator:
 
     def summary(self) -> dict[str, Any] | None:
         if self.items <= 0:
-            return None
+            return {"items_with_kv_usage": 0, "items_without_cached_count": self.unknown} if self.unknown else None
         return {
-            "items_with_kv_usage": self.items,
+            "items_with_kv_usage": self.items, "items_without_cached_count": self.unknown,
             "mean_prompt_tokens": round(self.p_sum / self.items, 1),
             "mean_cached_tokens": round(self.c_sum / self.items, 1),
             "hit_rate_pct": round(100.0 * self.c_sum / self.p_sum, 2) if self.p_sum else None,
@@ -109,8 +113,8 @@ def summarize_usage(records: list[tuple[bool, dict[str, Any]]]) -> dict[str, Any
         comp_tot += int(u.get("completion_tokens") or 0)
     return {
         "f_usage_calls": f_calls, "a_usage_calls": a_calls,
-        "total_prompt_tokens": p_tot, "total_cached_tokens": c_tot,
-        "total_uncached_prefill_tokens": max(0, p_tot - c_tot),
+        "total_prompt_tokens": p_tot, "total_cached_tokens": c_tot if saw_cached else None,
+        "total_uncached_prefill_tokens": max(0, p_tot - c_tot) if saw_cached else None,
         "total_completion_tokens": comp_tot,
         "kv_cache_hit_rate": round(c_tot / p_tot, 4) if (p_tot > 0 and saw_cached) else None,
     }
@@ -170,9 +174,14 @@ class SimPlaybackSink:
     def committed(self, _generation: int) -> bool: return True
 
 
-async def scrape_prometheus(http: aiohttp.ClientSession, engine_url: str) -> dict[str, float] | None:
+def server_root(engine_url: str) -> str:
+    """The server's root URL: ``engine_url`` without a trailing ``/v1``."""
     base = engine_url.rstrip("/")
-    base = base[:-3] if base.endswith("/v1") else base
+    return base[:-3] if base.endswith("/v1") else base
+
+
+async def scrape_prometheus(http: aiohttp.ClientSession, engine_url: str) -> dict[str, float] | None:
+    base = server_root(engine_url)
     try:
         async with http.get(f"{base}/metrics", timeout=aiohttp.ClientTimeout(total=5.0)) as r:
             if r.status != 200:
@@ -207,14 +216,17 @@ def kv_delta(before: dict[str, float] | None, after: dict[str, float] | None,
     }
 
 
-def aggregate_server_kv(runs_dir: Path, mode: str) -> dict[str, Any] | None:
-    files = sorted(runs_dir.glob(f"server_kv_metrics_{mode}_shard*.json"))
+def aggregate_server_kv(runs_dir: Path, mode: str, fingerprint: str | None = None) -> dict[str, Any] | None:
+    """Sum the per-shard server counter deltas of ``mode``; with ``fingerprint``, files written
+    under another run configuration are left out."""
+    loaded = [json.loads(f.read_text(encoding="utf-8"))
+              for f in sorted(runs_dir.glob(f"server_kv_metrics_{mode}_shard*.json"))]
+    files = [d for d in loaded if fingerprint is None or d.get("fingerprint") in (None, fingerprint)]
     if not files:
         return None
     hits = queries = prompt = uncached = gen = preempt = reqs = 0.0
     items, walls = 0, []
-    for f in files:
-        d = json.loads(f.read_text(encoding="utf-8"))
+    for d in files:
         hits += float(d.get("prefix_cache_hits_tokens") or 0.0)
         queries += float(d.get("prefix_cache_queries_tokens") or 0.0)
         prompt += float(d.get("prompt_tokens_total") or 0.0)
@@ -226,6 +238,7 @@ def aggregate_server_kv(runs_dir: Path, mode: str) -> dict[str, Any] | None:
         walls.append(float(d.get("wall_s") or 0.0))
     return {
         "shards": len(files), "items_run": items,
+        "partial_shards": sum(1 for d in files if d.get("items_skipped")),
         "vllm_completed_requests_per_item": round(reqs / items, 2) if items else None,
         "prefix_cache_hit_rate_pct": round(100.0 * hits / queries, 2) if queries > 0 else None,
         "prompt_tokens_per_item": round(prompt / items, 1) if items else None,

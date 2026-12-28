@@ -87,7 +87,8 @@ The `bench/` package loads all 6 public benchmarks directly from pinned HuggingF
 ```bash
 cd think_while_speaking
 
-# 1. Start public vLLM-Omni (see section below; add --enable-prompt-tokens-details for per-request KV usage)
+# 1. Start public vLLM-Omni (see section below; add --enable-prompt-tokens-details for per-request KV usage,
+#    and set VLLM_SERVER_DEV_MODE=1 so the runner can reset the prefix cache between modes)
 # 2. Run any subset of suites and modes (downloads/caches public HF datasets into ./bench_cache on first run)
 python -m bench.run_public_suite \
   --thinker-url http://127.0.0.1:8000/v1 \
@@ -96,7 +97,7 @@ python -m bench.run_public_suite \
   --suites big_bench_audio,audiomc,voicebench_alpacaeval,voicebench_commoneval,voicebench_openbookqa,mmar \
   --modes no_think,native,think_first,speak_first \
   --temperature-f 0.6 --temperature-a 0.3 --top-p 0.95 --seed 42 --max-think 8192 \
-  --cache-dir ./bench_cache --out ./bench_runs --concurrency 6
+  --pace 240/320 --cache-dir ./bench_cache --out ./bench_runs --concurrency 6
 
 # 3a. Score deterministically offline (BBA regex, OpenBookQA MCQ, MMAR string_match, latency, rebuffer, KV hit)
 python -m bench.score_public_suite \
@@ -118,7 +119,15 @@ OPENAI_API_KEY=... python -m bench.score_public_suite \
 python scripts/gen_benchmark_figures.py ./bench_runs/score_judge_summary.json assets/
 ```
 
-For multi-GPU runs, launch one `vLLM-Omni` server per GPU and pass `--shard 0/8` … `--shard 7/8` across parallel runner processes; `--overwrite` forces recomputation of already completed JSON traces.
+For multi-GPU runs, launch one `vLLM-Omni` server per GPU and pass `--shard 0/8` … `--shard 7/8` across parallel runner processes; `--overwrite` forces recomputation of already completed JSON traces. Prepare the datasets once, then pass the resulting `--manifest` to every shard.
+
+The runner and scorer enforce a few rules so that runs can be compared:
+
+- **One configuration per results directory.** `--pace {240/320,120/160,80/120}` sets the first-thought gate of `think_first` and `speak_first`. `--max-continuation` (default `8192`) is their answer-token budget, and `--max-tokens` (default `8192`) is the `max_tokens` of a `no_think` or `native` request, the same cap `realtime/fish_duplex` puts on a reply. Each item record stores these values in `config_meta` with a `fingerprint` of everything that changes what the model is asked. The runner will not resume into a directory whose finished records carry another fingerprint, and the scorer will not score a mode that mixes two, so give each gate or budget its own `--out`.
+- **The prefix cache is reset before each mode.** The runner calls `POST /reset_prefix_cache`, which vLLM serves only with `VLLM_SERVER_DEV_MODE=1`. The record keeps the outcome (`prefix_cache_reset`: `ok`, `failed` or `skipped`). `--require-cache-reset` stops the run when the reset fails; `--no-cache-reset` skips it.
+- **The checkpoint tokenizer is required.** The gates are counted in tokens, so the runner stops if it cannot load the tokenizer. Pass `--tokenizer none` to use the byte-level tokenizer on purpose; the record then says `"tokenizer": "bytes"`.
+- **Every listed item is counted.** The scorer reports `n_expected`, `n_missing`, `n_err` and `n_done` per suite. A failed run counts as wrong (or as rating 1). An empty reply gets the lowest result without a judge call. Items with no record or no judge verdict set `"complete": false` in the summary, and the command exits non-zero unless you pass `--allow-incomplete`. For a smoke run, give the scorer the same `--limit-per-suite` as the runner.
+- **Truncated replies are counted.** `n_answer_limit_empty` / `n_answer_limit_nonempty` count replies that ran into the answer budget, and `n_think_limit_*` count replies whose thinking was cut at `--max-think`.
 
 ## System Prompt & Runtime Behavior
 
@@ -176,7 +185,7 @@ When the caller barges in (`turn_start`) or cancels a response (`response.cancel
 ```
 think_while_speaking/
 ├── assets/         # Vector SVG diagrams & 3,306-item public benchmark figures (tws-timeline, tws-benchmark-table, tws-latency-accuracy)
-├── bench/          # Public HF dataset prep/loader (datasets.py), metrics/KV helpers (metrics.py), runner (run_public_suite.py), scorer (score_public_suite.py)
+├── bench/          # Public HF dataset prep/loader (datasets.py), metrics/KV helpers (metrics.py), runner (run_public_suite.py, runconfig.py, baseline.py), scorer (score_public_suite.py, extract.py, judge.py)
 ├── scripts/        # Figure regeneration script (gen_benchmark_figures.py)
 ├── requirements.txt
 ├── tws/
@@ -280,19 +289,21 @@ Useful flags:
 - `--opener-max-tokens N` / `--opener-grace-tokens N` (all entrypoints, defaults `20` / `12`): soft target and punctuation grace window for dynamic `speak_first` openers.
 - `--temperature-f T` / `--temperature-a T` / `--top-p P` / `--seed N` (all entrypoints, optional): split sampling overrides for Formulation (F) and Articulation (A), matching the public benchmark protocol (`0.6 / 0.3 / 0.95 / 42`) when set.
 - `--instructions "..."` (`realtime_server` / `web`): overrides the default voice-only `system` prompt (pass `""` to omit it).
-- `--pace {240/320,120/160,80/120}` (`realtime_server`, default `240/320`): sets the first mid-thought A threshold (`web` switches presets live in the browser UI).
+- `--pace {240/320,120/160,80/120}` (`realtime_server` and `bench.run_public_suite`, default `240/320`): sets the first mid-thought A threshold (`web` switches presets live in the browser UI).
 - `--max-think N` (all entrypoints, default `8192`): maximum F thinking tokens per turn; `--no-thinking` (`realtime_server`) disables `<think>` globally.
+- `--max-continuation N` (`realtime_server`, `bench.run_public_suite`): answer-token budget of a turn. `realtime_server` keeps the value in `tws/dual/default.yaml` (`256`) unless the flag is given; the benchmark runner defaults to `8192`.
+- `--language {zh,en}` (`realtime_server`): language of the control prompts for every turn. Without it the language is detected per turn, and a turn with no text yet (audio only) starts in Chinese.
 - `--server-parses` (all entrypoints): enables compatibility with servers running paired `--reasoning-parser qwen3` + `--tool-call-parser qwen3_coder` (including empty-reasoning turns).
 - `--tts {server,fish,silent}` (`web` supports `server` / `fish`): `--tts fish` uses hosted Fish Audio `/v1/tts` (`FISH_API_KEY`, `--tts-key-env`, or `--fish-key-file`); `--voice` overrides the reference WAV (`server`) or Fish Audio `reference_id` (`fish`, default `faccba1a8ac54016bcfc02761285e67f`).
 - `--thinker-key-env THINKER_API_KEY` sends a bearer token when connecting to an authenticated OpenAI-compatible server.
-- `--tokenizer <hf-repo-or-path>` selects the tokenizer used locally for pacing/token-counting (defaults to `--thinker-model`, falling back to offline byte-level tokenization if unavailable; pass `--tokenizer none` to stay fully offline).
+- `--tokenizer <hf-repo-or-path>` selects the tokenizer used locally for pacing/token-counting (defaults to `--thinker-model`, falling back to offline byte-level tokenization if unavailable; pass `--tokenizer none` to stay fully offline). `bench.run_public_suite` stops instead of falling back.
 - `--turn-taking {atd,vad}` (`web` defaults to `atd`, `demo` defaults to `vad`): switches between `realtime/atd_server` and built-in energy VAD.
 - `--stt` (`web`, requires Fish Audio API key) displays live caller transcripts in the browser UI; `--out-root DIR` / `--no-record` control browser session recordings.
 
 ## Verification Scope & Known Limitations
 
 > [!IMPORTANT]
-> - **Verified on CPU loopback**: all 20 tests in `tests/` pass, covering scripted `/v1/chat/completions`, closed-think `enable_thinking=False`, split F/A sampling (`f_temperature` / `a_temperature` / `top_p` / `seed`), bilingual (`zh` / `en`) control prompt selection, `--reasoning-parser` / `--server-parses` empty-reasoning and `length` tool guards, Way A `continue_final_message` normalization, MPS v2+A2 `speak_first` soft-cap / grace-window / `no_boundary` / `tool_suppressed`, one-shot `final_rescue` with structured and raw tool calls, Stage A+ punctuation boundaries, `input_audio` WAV encoding, loopback ATD, `/v1/realtime` draft/overlap/barge-in, `[interrupted by user]` + empty-turn drop history semantics, pinned `FISH_VOICE`, CLI + Web UI live mode toggle, browser `/ws` + `node --check`, WAV replay, and the offline `bench/` loopback runner/scorer (`client_kv_usage` bucketing and strict MMAR isolation).
+> - **Verified on CPU loopback**: all 23 tests in `tests/` pass, covering scripted `/v1/chat/completions`, closed-think `enable_thinking=False`, split F/A sampling (`f_temperature` / `a_temperature` / `top_p` / `seed`), bilingual (`zh` / `en`) control prompt selection, `--reasoning-parser` / `--server-parses` empty-reasoning and `length` tool guards, Way A `continue_final_message` normalization, MPS v2+A2 `speak_first` soft-cap / grace-window / `no_boundary` / `tool_suppressed`, one-shot `final_rescue` with structured and raw tool calls, Stage A+ punctuation boundaries, `input_audio` WAV encoding, loopback ATD, `/v1/realtime` draft/overlap/barge-in, `[interrupted by user]` + empty-turn drop history semantics, pinned `FISH_VOICE`, CLI + Web UI live mode toggle, browser `/ws` + `node --check`, WAV replay, and the offline `bench/` loopback runner/scorer (`client_kv_usage` bucketing and strict MMAR isolation).
 > - **Verified on live GPU (`fishaudio/realtime1-mini-thinker` on public `vLLM-Omni`)**:
 >   - **3,306-item public benchmark suite (6 benchmarks × 4 modes)** on 8× B200 with public `vLLM-Omni` (`MTP=3`, APC, `--reasoning-parser qwen3`, `--tool-call-parser qwen3_coder`, official sampling `0.6 / 0.3 / 0.95`, `seed=42`, `max_think=8192`, default `240/320` gate). The benchmark results above come from the aligned `vLLM-Omni` evaluation pipeline under the same protocol; the standalone `bench/` package here has been verified via CPU loopback tests and real manifest loading.
 >   - **Live real-time voice serving** on B200 (`vLLM-Omni` + `realtime/atd_server` + hosted Fish `s2-pro` TTS) across `/v1/realtime` audio E2E, concurrent F/A overlap, multi-step tool calling, mid-turn barge-in + next-turn TWS, live browser AudioWorklet UI sessions, 10-scenario barge-in history A/B test, and 50-question `system_prompt` trade-off check.

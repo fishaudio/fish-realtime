@@ -8,6 +8,7 @@ or loads an already-prepared local manifest JSON.
 from __future__ import annotations
 
 import json
+import os
 import re
 import tarfile
 import urllib.request
@@ -64,7 +65,7 @@ def load_audio_16k(path: str | Path) -> np.ndarray:
 
 def _write_jsonl(path: Path, rows: Sequence[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")  # shards preparing at once never share a temp file
     with tmp.open("w", encoding="utf-8") as fh:
         for r in rows:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -235,7 +236,9 @@ def prepare_public_suite(cache_dir: str | Path, suites: Sequence[str]) -> Path:
             "name": suite, "jsonl": str(jp), "audio_base": str(sdir),
         })
     manifest_path = root / "public_suite_manifest.json"
-    manifest_path.write_text(json.dumps({"version": "tws_public_suite_v2", "groups": groups}, indent=2), encoding="utf-8")
+    tmp = manifest_path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"version": "tws_public_suite_v2", "groups": groups}, indent=2), encoding="utf-8")
+    tmp.replace(manifest_path)
     return manifest_path
 
 

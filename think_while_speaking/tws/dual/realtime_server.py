@@ -21,12 +21,11 @@ import aiohttp
 from aiohttp import web
 
 from tws.dual.atd import DEFAULT_ATD_URL
-from tws.dual.config import ENGINE, load_dual
+from tws.dual.config import ENGINE, PACES, load_dual
 from tws.dual.demo import silent_speech
 from tws.dual.fish_tts import build_tts
 from tws.dual.realtime_session import INSTRUCTIONS, RealtimeSession
 from tws.dual.realtime_wire import AsyncATD
-from tws.dual.web import PACES
 from tws.model.openai_chat import DEFAULT_THINKER_MODEL, DEFAULT_THINKER_URL, OpenAIChatAdapter
 from tws.policy.config import FIRST_SEGMENT_MODES
 
@@ -53,6 +52,8 @@ def parser() -> argparse.ArgumentParser:
                      ("--no-thinking", {"action": "store_true"}),
                      ("--server-parses", {"action": "store_true"}),
                      ("--max-think", {"type": int, "default": 8192}),
+                     ("--max-continuation", {"type": int, "default": None}),
+                     ("--language", {"choices": ["zh", "en"], "default": None}),
                      ("--pace", {"choices": list(PACES), "default": "240/320"}),
                      ("--first-segment", {"choices": list(FIRST_SEGMENT_MODES), "default": "think_first"}),
                      ("--opener-max-tokens", {"type": int, "default": 20}),
@@ -82,7 +83,8 @@ async def _realtime(request: web.Request) -> web.WebSocketResponse:
             await ws.close()
             return ws
         sess = RealtimeSession(ws, detector, app[ADAPTER], app[CONFIG], app[TTS_OBJ],
-                               args.instructions, think=not args.no_thinking)
+                               args.instructions, think=not args.no_thinking,
+                               language=getattr(args, "language", None))
         await sess.run()
     finally:
         app[SESSIONS].discard(ws)
@@ -97,6 +99,8 @@ async def _health(request: web.Request) -> web.Response:
 async def _start(app: web.Application) -> None:
     args = app[ARGS]
     need, cap = PACES[args.pace]
+    answer_budget = getattr(args, "max_continuation", None)
+    budget = {"max_continuation_tokens": answer_budget} if answer_budget else {}
     app[HTTP] = aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=0, keepalive_timeout=2))
     closables: list = []
     try:
@@ -105,7 +109,7 @@ async def _start(app: web.Application) -> None:
             adapter = MockAdapter()
             cfg = load_dual(first_segment=args.first_segment, opener_max_tokens=args.opener_max_tokens,
                             opener_grace_tokens=args.opener_grace_tokens, think_mode="always", joint="serial",
-                            temperature=args.temperature)
+                            temperature=args.temperature, **budget)
             tts = silent_speech(0.05)
         else:
             adapter = OpenAIChatAdapter.connect(
@@ -118,7 +122,7 @@ async def _start(app: web.Application) -> None:
                                "opener_max_tokens": args.opener_max_tokens,
                                "opener_grace_tokens": args.opener_grace_tokens, "temperature": args.temperature,
                                "f_temperature": args.temperature_f, "a_temperature": args.temperature_a,
-                               "top_p": args.top_p, "seed": args.seed})
+                               "top_p": args.top_p, "seed": args.seed, **budget})
             tts = silent_speech(0.05) if args.tts == "silent" else build_tts(
                 args.tts, args.tts_url, args.tts_model, args.voice, args.voice_text, args.tts_key_env, args.fish_key_file)
             if hasattr(tts, "close"):
