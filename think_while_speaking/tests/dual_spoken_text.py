@@ -186,8 +186,11 @@ def check_punctuation_only_continuation() -> dict:
                 assert turn.committed == "Let me check that.The answer is 42.", (primary, turn.committed)
                 assert sent == ["Let me check that.", "The answer is 42."], (primary, sent)
                 assert [c.reason for c in turn.calls] == ["speak_first", "final", "final_rescue"], turn.calls
+                dropped = turn.calls[1]  # the record of the replaced call: it wrote tokens, none of its text is in the answer
+                assert dropped.text == "" and dropped.tokens > 0, dropped
             else:
                 assert "".join(sent) == turn.committed == "Let me check that. Yes.", (primary, turn.committed, sent)
+            assert "".join(c.text for c in turn.calls) == turn.committed, [c.text for c in turn.calls]
             out[primary.strip()] = "rescued" if rescued else "kept"
         finally:
             adapter.close(); srv.shutdown(); srv.server_close()

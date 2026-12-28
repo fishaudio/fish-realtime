@@ -384,6 +384,7 @@ class Articulation(Correction):
                 elif (call.ended and call.kind == "final" and self.opening_chars > 0 and not self._continued()
                       and not self.final_rescued and self.continuation_tokens < pol.max_continuation_tokens):
                     self._start_final_rescue()
+                    call.stream, call.start = self.answer, len(self.committed)  # its record: nothing of it is kept
                 elif call.ended:
                     self.ended_by = "turn_end"
                     self._skip_correction()
