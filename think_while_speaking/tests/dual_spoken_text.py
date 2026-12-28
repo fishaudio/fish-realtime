@@ -175,7 +175,9 @@ def check_punctuation_only_continuation() -> dict:
 
     cfg = load_dual(**{**ENGINE, "first_segment": "speak_first", "first_think_tokens": 200, "think_first_tokens": 300})
     out = {}
-    for primary, rescued in (("。", True), ("...", True), ("*", True), ("**", True), (" Yes.", False)):
+    # "?" * 9 and "?!" * 40 span several calls: marks one call committed at a segment end, then a turn end
+    for primary, rescued in (("。", True), ("...", True), ("*", True), ("**", True), ("?" * 9, True), ("?!" * 40, True),
+                             (" Yes.", False)):
         srv, url, _ = server(primary)
         adapter = OpenAIChatAdapter(url, text=ScriptedThinker())
         try:
@@ -185,13 +187,15 @@ def check_punctuation_only_continuation() -> dict:
             if rescued:  # only the opening and the retry: nothing of the dropped call is kept or spoken
                 assert turn.committed == "Let me check that.The answer is 42.", (primary, turn.committed)
                 assert sent == ["Let me check that.", "The answer is 42."], (primary, sent)
-                assert [c.reason for c in turn.calls] == ["speak_first", "final", "final_rescue"], turn.calls
-                dropped = turn.calls[1]  # the record of the replaced call: it wrote tokens, none of its text is in the answer
-                assert dropped.text == "" and dropped.tokens > 0, dropped
+                reasons = [c.reason for c in turn.calls]
+                assert (reasons[0], reasons[-1], set(reasons[1:-1])) == ("speak_first", "final_rescue", {"final"}), turn.calls
+                assert (len(reasons) > 3) == (len(primary) > 8), reasons  # the long ones took more than one call
+                dropped = turn.calls[1:-1]  # the replaced calls' records: they wrote tokens, none of their text is in the answer
+                assert all(c.text == "" for c in dropped) and sum(c.tokens for c in dropped) > 0, dropped
             else:
                 assert "".join(sent) == turn.committed == "Let me check that. Yes.", (primary, turn.committed, sent)
             assert "".join(c.text for c in turn.calls) == turn.committed, [c.text for c in turn.calls]
-            out[primary.strip()] = "rescued" if rescued else "kept"
+            out[primary.strip()[:9]] = "rescued" if rescued else "kept"
         finally:
             adapter.close(); srv.shutdown(); srv.server_close()
     return {"punctuation_only_continuation": out}

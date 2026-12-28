@@ -248,6 +248,9 @@ class Articulation(Correction):
         self.rescue_next = True
         self.final_contexts += 1
         self.answer, self.sent = self.opening_answer, min(self.sent, self.opening_chars)
+        after = next(i for i, rec in enumerate(self.calls) if rec.kind == "opener") + 1
+        for rec in self.calls[after:]:  # earlier calls after the opening: their records keep no text either
+            rec.text = ""
         close_session(self.speaker)
         self.speaker = self._fork(self._close_ids(self._final_note(after_opener=True)))
         if self.tools and hasattr(self.speaker, "enable_tools"):
