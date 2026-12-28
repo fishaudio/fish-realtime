@@ -128,6 +128,17 @@ async def score_suite(
     judge_bba_mmar: bool = False,
     limit_per_suite: int = 0,
 ) -> dict[str, Any]:
+    """Score ``modes`` of one results directory. Whatever ends the scoring, the verdicts the judge
+    has given by then are saved."""
+    try:
+        return await _score(manifest_path, runs_dir, suites, modes, judge, judge_bba_mmar, limit_per_suite)
+    finally:
+        if judge is not None:
+            judge.save()
+
+
+async def _score(manifest_path: str | Path, runs_dir: str | Path, suites: list[str], modes: list[str],
+                 judge: CachedJudge | None, judge_bba_mmar: bool, limit_per_suite: int) -> dict[str, Any]:
     rdir = Path(runs_dir)
     by_suite: dict[str, list[BenchItem]] = {}
     for it in load_public_suite(manifest_path, suites=suites):
@@ -138,6 +149,8 @@ async def score_suite(
                          "give --suites only suites it holds.")
     if limit_per_suite > 0:  # the same first-N selection as the runner's --limit-per-suite
         by_suite = {s: v[:limit_per_suite] for s, v in by_suite.items()}
+    # Every mode is read and checked here: a mode that cannot be scored stops the command before the judge is asked.
+    records = {mode: _load_records(rdir, mode, by_suite, suites) for mode in modes}
 
     incomplete: list[str] = []
     summary: dict[str, Any] = {
@@ -160,7 +173,7 @@ async def score_suite(
     }
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60.0)) as http:
         for mode in modes:
-            loaded, fingerprint = _load_records(rdir, mode, by_suite, suites)
+            loaded, fingerprint = records[mode]
             mode_out: dict[str, Any] = {"suites": {}, "server_kv": aggregate_server_kv(rdir, mode, fingerprint)}
             sp_fp: list[float] = []; sp_fsub: list[float] = []; sp_gaps: list[float] = []; sp_op_gaps: list[float] = []
             sp = {k: 0 for k in ("n_expected", "n_missing", "n_err", "n_done", "n_empty_spoken", "ctrl_leaks", *_LIMIT_KEYS)}
@@ -288,8 +301,6 @@ async def score_suite(
                                           "think_tok_p50") if k in ms},
                 }
             summary["modes"][mode] = mode_out
-    if judge is not None:
-        judge.save()
     summary["complete"], summary["incomplete"] = not incomplete, incomplete
     return summary
 

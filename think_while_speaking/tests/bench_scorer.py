@@ -20,6 +20,7 @@ from pathlib import Path
 
 from bench.judge import CachedJudge, parse_rating
 from bench.metrics import aggregate_server_kv
+import bench.score_public_suite as scorer
 from bench.score_public_suite import extract_openbookqa_choice, limit_flags, main as score_main, score_suite
 from scripts.gen_benchmark_figures import all_suite_totals
 
@@ -250,6 +251,37 @@ def check_judge() -> dict:
 
             size = len(stale.cache)
             assert asyncio.run(cut_off()) is None and len(stale.cache) == size
+
+            # verdicts already fetched reach the cache file even when scoring ends by an exception
+            _write(runs, "audiomc", "think_first", "mc_0", "Go to Paris.")
+            _write(runs, "audiomc", "think_first", "mc_1", "Go to Paris, please.")
+
+            def broken(_dir, mode, _fingerprint):
+                if mode == "think_first":
+                    raise RuntimeError("the second mode fails")
+
+            late, kept = CachedJudge(root / "late.json", base_url=judge().base_url, model="judge", api_key="k", retry_s=0.0), None
+            scorer.aggregate_server_kv, kept = broken, scorer.aggregate_server_kv
+            try:
+                asyncio.run(score_suite(manifest, runs, ["audiomc"], ["native", "think_first"], judge=late))
+            except RuntimeError:
+                assert len(json.loads((root / "late.json").read_text())) == 2, "the first mode's verdicts were not saved"
+            else:
+                raise AssertionError("the scoring was expected to fail in its second mode")
+            finally:
+                scorer.aggregate_server_kv = kept
+
+            # every mode's configuration is checked before the judge is asked anything
+            _write(runs, "audiomc", "think_first", "mc_1", "Go to Paris, please.", fingerprint="f2")
+            before = len(calls)
+            try:
+                asyncio.run(score_suite(manifest, runs, ["audiomc"], ["native", "think_first"],
+                                        judge=CachedJudge(root / "fresh.json", base_url=judge().base_url, model="judge",
+                                                          api_key="k", retry_s=0.0)))
+            except SystemExit as exc:
+                assert "more than one run configuration" in str(exc) and len(calls) == before, (exc, calls[before:])
+            else:
+                raise AssertionError("two configurations in a later mode must stop the scoring")
 
             # without a key nothing can be judged: every non-empty item is reported, none is dropped
             keyless = CachedJudge(root / "none.json", base_url="http://127.0.0.1:9", model="judge", api_key="")
