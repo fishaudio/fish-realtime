@@ -225,8 +225,7 @@ class ChatStream:
             if self._backend_done:
                 return
         if delta.get("tool_calls"):
-            tail, self._buf = self._buf, ""
-            self._finish_answer_tools(tail, finalize=False)  # a call starts: the words before it are complete
+            self._finish_answer_tools(finalize=False)  # a call starts: the words before it are complete
             if self._block_tools:
                 self.tool_blocked = self._backend_done = True
                 return
@@ -251,35 +250,32 @@ class ChatStream:
         if self._raw_tools.calling and self._block_tools:
             self.tool_blocked = self._backend_done = True
 
-    def _finish_answer_tools(self, tail: str = "", *, finalize: bool = True, length_cut: bool = False) -> None:
-        """Hand out every word still held (``tail``, the raw parser's, the unsettled end) as one text."""
-        rest = tail
-        if self._raw_tools is not None:
-            words = self._raw_tools.push(tail)[0] if tail else ""
-            if self._raw_tools.calling:
-                rest = words
-                if self._block_tools:
-                    self.tool_blocked = self._backend_done = True
-            else:
-                rest, self._raw_tools.text = words + self._raw_tools.rest(), ""
-        ids = self._ids(rest, last=True)
-        if ids or length_cut:
-            self._emit_ids(ids, length_cut=length_cut)
+    def _finish_answer_tools(self, *, finalize: bool = True, length_cut: bool = False) -> None:
+        """Hand out every word still held (``_buf``, the raw parser's, the unsettled end) as one text."""
+        rest, self._buf = self._buf, ""
+        raw = self._raw_tools
+        if raw is not None:
+            rest = raw.push(rest)[0] + raw.rest()
+            if not raw.calling:
+                raw.text = ""
+            elif self._block_tools:
+                self.tool_blocked = self._backend_done = True
+        self._emit_ids(self._ids(rest, last=True), length_cut=length_cut)
         if finalize and self._allow_tools and not self.tool_calls:
-            self.tool_calls = finalize_tool_calls(self._delta_calls, self._raw_tools)
+            self.tool_calls = finalize_tool_calls(self._delta_calls, raw)
 
     def _flush_tail(self, finish_reason: str | None, stop_reason) -> None:
-        sp = self.adapter.special
-        tail, self._buf = self._buf, ""
-        if self._is_think:
-            out = self._ids(tail, last=True)
-            if not self._closed_think and (stop_reason == THINK_CLOSE_TAG or (
-                    (self._saw_reasoning or self._server_parses) and finish_reason in ("stop", "tool_calls"))):
-                out.append(sp.think_close)
-                self._closed_think = True
-            self._emit_ids(out, length_cut=(finish_reason == "length"))
+        length_cut = finish_reason == "length"
+        if not self._is_think:
+            self._finish_answer_tools(finalize=not length_cut, length_cut=length_cut)
             return
-        self._finish_answer_tools(tail, finalize=(finish_reason != "length"), length_cut=(finish_reason == "length"))
+        tail, self._buf = self._buf, ""
+        out = self._ids(tail, last=True)
+        if not self._closed_think and (stop_reason == THINK_CLOSE_TAG or (
+                (self._saw_reasoning or self._server_parses) and finish_reason in ("stop", "tool_calls"))):
+            out.append(self.adapter.special.think_close)
+            self._closed_think = True
+        self._emit_ids(out, length_cut=length_cut)
 
     def get(self, i: int, check: Callable[[], None]) -> int | None:
         with self.cond:

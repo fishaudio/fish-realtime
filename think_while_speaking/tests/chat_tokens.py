@@ -142,10 +142,14 @@ class Scripted:
         self.srv.shutdown(); self.srv.server_close()
 
 
+def frame(delta: dict, **end) -> dict:
+    return {"choices": [{"index": 0, "delta": delta, **end}]}
+
+
 def frames(pieces: list[str], key: str = "content", finish: str | None = "stop", stop_reason: str | None = None) -> list[dict]:
-    out = [{"choices": [{"index": 0, "delta": {key: p}}]} for p in pieces]
+    out = [frame({key: p}) for p in pieces]
     if finish:
-        out.append({"choices": [{"index": 0, "delta": {}, "finish_reason": finish, "stop_reason": stop_reason}]})
+        out.append(frame({}, finish_reason=finish, stop_reason=stop_reason))
     return out
 
 
@@ -222,18 +226,15 @@ def check_streams(ckpt: CheckpointText) -> dict:
     args = '{"order_id": 42}'
     structured = {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "lookup_order", "arguments": args}}]}
     parsed = [("c1", "lookup_order", {"order_id": 42})]
-    for words in (said, "The answer is x <", "The answer is x <to"):
-        script = frames(cut(words, rng), finish=None) + [{"choices": [{"index": 0, "delta": structured}]}]
+    scripts = [(words, frames(cut(words, rng), finish=None) + [frame(structured)])
+               for words in (said, "The answer is x <", "The answer is x <to")]
+    # the last words in the same delta as the call: one text with the words before them, none lost
+    scripts.append((said, [frame({"content": "Let me che"}), frame({"content": "ck that.", **structured}),
+                           frame({}, finish_reason="tool_calls")]))
+    for words, script in scripts:
         answer(script, words, server_parses=True)
         sess = answer(script, words, blocked=False, server_parses=True, allow=True)
         assert [(c.id, c.name, json.loads(c.arguments)) for c in sess.tool_calls] == parsed
-    # the last words in the same delta as the call: one text with the words before them, none lost
-    together = [{"choices": [{"index": 0, "delta": {"content": "Let me che"}}]},
-                {"choices": [{"index": 0, "delta": {"content": "ck that.", **structured}}]},
-                {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}]
-    answer(together, said, server_parses=True)
-    sess = answer(together, said, blocked=False, server_parses=True, allow=True)
-    assert [(c.id, c.name, json.loads(c.arguments)) for c in sess.tool_calls] == parsed
 
     # a length cut after one short word: the word waits for more text until the cut, which is reported with it
     srv = Scripted([frames(["W", "e"], finish="length")])

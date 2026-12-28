@@ -88,8 +88,7 @@ class CheckpointText:
         A server cuts its deltas inside tokens (``' thi'`` then ``'nk'``), so tokenizing each delta alone counts
         more tokens than the model produced. The last ``UNSETTLED`` tokens wait for the text after them, and up
         to three more while the ids before them end inside a character. A split is taken only where the two
-        sides decode to the two parts of the text, so a tokenizer that does not decode ids back to the text
-        they came from keeps nothing back."""
+        sides decode to the two parts of the text; if none of the places tried does, all ids are handed out."""
         ids = self.tokenize(text)
         settled = len(ids) - self.UNSETTLED
         for n in range(settled, settled - 4, -1):
