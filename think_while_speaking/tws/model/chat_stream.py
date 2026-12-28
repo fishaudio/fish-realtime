@@ -212,8 +212,21 @@ class ChatStream:
                 if safe:
                     self._emit_ids(self._ids(safe))
             return
+        ended = False
+        if content:  # before the calls of the same delta: its words belong with the words before them
+            self._buf += content
+            ended = IM_END_TAG in self._buf
+            if ended:
+                safe, self._buf = self._buf.partition(IM_END_TAG)[0], ""
+            else:
+                safe, self._buf = hold_suffix(self._buf, (IM_END_TAG,))
+            if safe:
+                self._emit_answer(safe)
+            if self._backend_done:
+                return
         if delta.get("tool_calls"):
-            self._emit_ids(self._ids(last=True))  # a call starts: the words before it are complete
+            tail, self._buf = self._buf, ""
+            self._finish_answer_tools(tail, finalize=False)  # a call starts: the words before it are complete
             if self._block_tools:
                 self.tool_blocked = self._backend_done = True
                 return
@@ -224,19 +237,9 @@ class ChatStream:
                     slot[0] = part.get("id") or slot[0]
                     slot[1] = fn.get("name") or slot[1]
                     slot[2] += fn.get("arguments") or ""
-        if content:
-            self._buf += content
-            if IM_END_TAG in self._buf:
-                before, _, _ = self._buf.partition(IM_END_TAG)
-                self._buf = ""
-                if before:
-                    self._emit_answer(before)
-                self._finish_answer_tools()
-                self._backend_done = True
-                return
-            safe, self._buf = hold_suffix(self._buf, (IM_END_TAG,))
-            if safe:
-                self._emit_answer(safe)
+        if ended:
+            self._finish_answer_tools()
+            self._backend_done = True
 
     def _emit_answer(self, text: str) -> None:
         if self._raw_tools is None:
@@ -248,11 +251,20 @@ class ChatStream:
         if self._raw_tools.calling and self._block_tools:
             self.tool_blocked = self._backend_done = True
 
-    def _finish_answer_tools(self, *, finalize: bool = True) -> None:
-        if self._raw_tools is not None and not self._raw_tools.calling and self._raw_tools.text:
-            self._emit_ids(self._ids(self._raw_tools.rest()))
-            self._raw_tools.text = ""
-        self._emit_ids(self._ids(last=True))
+    def _finish_answer_tools(self, tail: str = "", *, finalize: bool = True, length_cut: bool = False) -> None:
+        """Hand out every word still held (``tail``, the raw parser's, the unsettled end) as one text."""
+        rest = tail
+        if self._raw_tools is not None:
+            words = self._raw_tools.push(tail)[0] if tail else ""
+            if self._raw_tools.calling:
+                rest = words
+                if self._block_tools:
+                    self.tool_blocked = self._backend_done = True
+            else:
+                rest, self._raw_tools.text = words + self._raw_tools.rest(), ""
+        ids = self._ids(rest, last=True)
+        if ids or length_cut:
+            self._emit_ids(ids, length_cut=length_cut)
         if finalize and self._allow_tools and not self.tool_calls:
             self.tool_calls = finalize_tool_calls(self._delta_calls, self._raw_tools)
 
@@ -267,10 +279,7 @@ class ChatStream:
                 self._closed_think = True
             self._emit_ids(out, length_cut=(finish_reason == "length"))
             return
-        if tail:
-            self._emit_answer(tail)
-        self._finish_answer_tools(finalize=(finish_reason != "length"))
-        self._emit_ids([], length_cut=(finish_reason == "length"))
+        self._finish_answer_tools(tail, finalize=(finish_reason != "length"), length_cut=(finish_reason == "length"))
 
     def get(self, i: int, check: Callable[[], None]) -> int | None:
         with self.cond:

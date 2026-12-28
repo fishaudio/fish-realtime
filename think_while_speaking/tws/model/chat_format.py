@@ -86,16 +86,18 @@ class CheckpointText:
         """Split streamed ``text`` into the ids later text cannot change and the rest, to tokenize with what follows.
 
         A server cuts its deltas inside tokens (``' thi'`` then ``'nk'``), so tokenizing each delta alone counts
-        more tokens than the model produced. The last ``UNSETTLED`` tokens wait for the text after them; one
-        more is kept while the ids before them end inside a character. A tokenizer that does not decode ids
-        back to the text they came from keeps nothing back."""
+        more tokens than the model produced. The last ``UNSETTLED`` tokens wait for the text after them, and up
+        to three more while the ids before them end inside a character. A split is taken only where the two
+        sides decode to the two parts of the text, so a tokenizer that does not decode ids back to the text
+        they came from keeps nothing back."""
         ids = self.tokenize(text)
-        for n in range(len(ids) - self.UNSETTLED, len(ids) - self.UNSETTLED - 4, -1):
+        settled = len(ids) - self.UNSETTLED
+        for n in range(settled, settled - 4, -1):
             if n <= 0:
                 return [], text
-            head = self.detokenize(ids[:n])
-            if head and text.startswith(head):
-                return ids[:n], text[len(head):]
+            head, rest = self.detokenize(ids[:n]), self.detokenize(ids[n:])
+            if head and head + rest == text:
+                return ids[:n], rest
         return ids, ""
 
 
