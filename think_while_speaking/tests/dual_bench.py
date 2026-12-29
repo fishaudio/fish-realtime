@@ -27,8 +27,8 @@ from bench.score_public_suite import (
 )
 from tws.dual.config import ENGINE, load_dual
 from tws.dual.pace import (
-    FINAL_NOTE_EN, MID_FIRST_EN, MID_NEXT_EN, OPEN_NOTE_EN, OPEN_THINK_GUARD_EN, SPOKEN_STYLE_EN,
-    detect_lang,
+    FINAL_NOTE_EN, MID_FIRST_EN, MID_NEXT_EN, MID_NO_META_EN, MID_RULES_EN, OPEN_NOTE_EN, OPEN_THINK_GUARD_EN,
+    SPOKEN_STYLE_EN, detect_lang,
 )
 from tws.dual.turn import DualTurn
 from tws.model.chat_format import THINK_CLOSE_TAG, build_chat_payload
@@ -141,6 +141,19 @@ def check_english_prompts_and_split_sampling() -> dict:
         return {"english_prompts_and_split_sampling": "ok"}
     finally:
         ad.close(); srv.shutdown(); srv.server_close()
+
+
+def check_mid_notes_en() -> dict:
+    """What an English mid-thought note has to keep: a note that tells the model to stop or pause gets spoken as
+    a refusal ("I can't continue this reasoning"), and the final continuation then ends on that sentence."""
+    for note in (MID_FIRST_EN, MID_NEXT_EN):
+        assert note.startswith("(") and note.endswith(")"), note  # in parentheses: closed without the style suffix
+        assert MID_RULES_EN in note and MID_NO_META_EN in note, note
+        low = note.lower()
+        assert "pause" not in low and "stop" not in low, note
+        assert "reply with nothing" in low and "the user cannot see it" in low, note
+    assert "never say that you cannot continue" in MID_NO_META_EN
+    return {"mid_notes_en": "ok"}
 
 
 def check_public_bench_loopback() -> dict:
@@ -261,6 +274,7 @@ def main() -> None:
     out = {
         **check_sampling_and_mode_configs(),
         **check_english_prompts_and_split_sampling(),
+        **check_mid_notes_en(),
         **check_public_bench_loopback(),
     }
     print("dual_bench smoke: ok", out)

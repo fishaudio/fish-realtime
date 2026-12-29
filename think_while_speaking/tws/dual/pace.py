@@ -130,15 +130,24 @@ MID_RULES_EN = (
     "(yes or no, which option, or the final number) before thinking finishes, even if you already see it; "
     "you may state one step already derived; do not repeat the question or talk about how you will answer."
 )
+# The model reads "stop" or "pause" in a mid-thought note as something to tell the user ("I can't continue this
+# reasoning"), and the final continuation then has to go on from that sentence. So the notes say whose thinking
+# this is, ask for a step of the answer, and name the empty reply as a reply.
+MID_NO_META_EN = (
+    " Speak only about the user's question itself: never mention the thinking, never say that you cannot continue "
+    "or answer, and never ask the user for anything."
+)
 MID_FIRST_EN = (
-    "(Thinking is still in progress; briefly pause to tell the user one settled spoken sentence. "
-    + ONLY_DECIDED_EN + MID_RULES_EN + " If nothing is settled yet, stop immediately without output. "
+    "(Thinking is still in progress and goes on after this; the user cannot see it. Now say one short spoken "
+    "sentence to the user that shares a step the thinking above has already worked out. "
+    + ONLY_DECIDED_EN + MID_RULES_EN + MID_NO_META_EN + " If no step is worked out yet, reply with nothing. "
     + SPOKEN_FORM_EN + ")"
 )
 MID_NEXT_EN = (
-    "(Thinking is still in progress; continue from the partial reply below with one newly settled spoken sentence "
-    "without repeating anything. " + ONLY_DECIDED_EN + PIVOT_DRIFT_EN + MID_RULES_EN
-    + " If nothing new is settled, stop immediately. " + SPOKEN_FORM_EN + ")"
+    "(Thinking is still in progress and goes on after this; the user cannot see it. Continue the partial reply "
+    "below with one short spoken sentence that shares a step newly worked out above, without repeating anything. "
+    + ONLY_DECIDED_EN + PIVOT_DRIFT_EN + MID_RULES_EN + MID_NO_META_EN
+    + " If no new step is worked out, reply with nothing. " + SPOKEN_FORM_EN + ")"
 )
 
 PROMPTS_BY_LANG: dict[str, dict[str, str]] = {
