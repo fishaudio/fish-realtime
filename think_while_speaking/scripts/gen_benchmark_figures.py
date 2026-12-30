@@ -143,6 +143,7 @@ def build_table_svg(main_rows: list[dict[str, Any]]) -> str:
     reps = pm.get("repeats", 1)
     gate_need = pm.get("first_think_tokens", 240)
     gate_cap = pm.get("think_first_tokens", 320)
+    max_think = pm.get("max_think_tokens", 8192)
 
     body: list[str] = []
     y = 146
@@ -246,7 +247,7 @@ def build_table_svg(main_rows: list[dict[str, Any]]) -> str:
 
   <rect x="26" y="114" width="1228" height="32" fill="#F1F5F9"/>
   <line x1="26" y1="146" x2="1254" y2="146" stroke="#CBD5E1" stroke-width="1"/>
-  <text class="ph" x="36" y="134">Protocol <tspan class="ph-sub" dx="8">Official RT1 sampling (f_temp={f_t}, a_temp={a_t}, top_p=0.95, seed={seed_v}, max_think=8192, default {gate_need}/{gate_cap} gate) · 8× B200 · repeats={reps}</tspan></text>
+  <text class="ph" x="36" y="134">Protocol <tspan class="ph-sub" dx="8">Official RT1 sampling (f_temp={f_t}, a_temp={a_t}, top_p=0.95, seed={seed_v}, max_think={max_think}, {gate_need}/{gate_cap} gate) · repeats={reps}</tspan></text>
 
   {"".join(body)}
 
@@ -267,8 +268,9 @@ def build_charts_svg(main_rows: list[dict[str, Any]]) -> str:
 
     # Panel A (Left): Speech-Interactive 5-Suite Mean (%) vs First-Audio p90 (s)
     lx0, ly0, lw, lh = 78, 96, 502, 344
-    x_min, x_max = 0.0, 5.4
-    y_min, y_max = 68.0, 90.0
+    # the axes grow with the data: a slower Native tail or a lower mean must stay inside the panel
+    x_min, x_max = 0.0, max(5.4, max(r["fp90"] for r in main_rows if r["fp90"] is not None) + 0.4)
+    y_min, y_max = min(68.0, min(r["avg5"] for r in main_rows if r["avg5"] is not None) - 2.0), 90.0
     sx = lambda v: lx0 + (v - x_min) / (x_max - x_min) * lw
     sy = lambda v: ly0 + lh - (v - y_min) / (y_max - y_min) * lh
 
@@ -277,7 +279,7 @@ def build_charts_svg(main_rows: list[dict[str, Any]]) -> str:
         yy = sy(yv)
         grid_l.append(f'<line x1="{lx0}" y1="{yy:.1f}" x2="{lx0+lw}" y2="{yy:.1f}" stroke="#E2E8F0" stroke-width="1"/>')
         grid_l.append(f'<text class="ax" x="{lx0-10}" y="{yy+4:.1f}" text-anchor="end">{yv}%</text>')
-    for xv in (0.0, 1.0, 2.0, 3.0, 4.0, 5.0):
+    for xv in range(int(x_max) + 1):
         xx = sx(xv)
         grid_l.append(f'<line x1="{xx:.1f}" y1="{ly0}" x2="{xx:.1f}" y2="{ly0+lh}" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3 3"/>')
         grid_l.append(f'<text class="ax" x="{xx:.1f}" y="{ly0+lh+18}" text-anchor="middle">{xv:.0f}s</text>')
@@ -304,10 +306,12 @@ def build_charts_svg(main_rows: list[dict[str, Any]]) -> str:
         f'{_round_hu(tf_sp, 1)}× faster p90 · {delta_s} · {tf_emp_s}</text>'
     )
 
+    # the Speak-First label moves under its point when the Think-First label (22 px under its own) would cross it
+    sf_dy = 20 if abs(ty + 22 - (sy(rm["speak_first"]["avg5"]) - 10)) < 16 else -10
     spec = {
         "native": ("Native", "", (10, 22, "end"), "#475569"),
         "think_first": ("Think-First", "", (0, 22, "middle"), "#1D4ED8"),
-        "speak_first": ("Speak-First", f" · {_round_hu(sf_sp, 1)}×", (12, -10, "start"), "#6D28D9"),
+        "speak_first": ("Speak-First", f" · {_round_hu(sf_sp, 1)}×", (12, sf_dy, "start"), "#6D28D9"),
         "no_think": ("No-Think", "", (12, 4, "start"), "#64748B"),
     }
     for m in ("no_think", "speak_first", "think_first", "native"):
@@ -330,9 +334,9 @@ def build_charts_svg(main_rows: list[dict[str, Any]]) -> str:
 
     # Panel B (Right): Per-Benchmark First-Audio p90 Latency (5 Speech suites + isolated MMAR)
     rx0, ry0, rw, rh = 804, 114, 344, 344
-    x_cap = 10.5
+    x_cap = max(10.5, max(v["fp90"] for v in rm["native"]["suites"].values() if v["fp90"] is not None) + 1.0)
     bars_svg: list[str] = []
-    for tv in (0, 2, 4, 6, 8, 10):
+    for tv in range(0, int(x_cap) + 1, 2):
         tx_g = rx0 + (tv / x_cap) * rw
         bars_svg.append(f'<line x1="{tx_g:.1f}" y1="{ry0}" x2="{tx_g:.1f}" y2="{ry0+rh}" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3 3"/>')
         bars_svg.append(f'<text class="ax-sm" x="{tx_g:.1f}" y="{ry0+rh+16}" text-anchor="middle">{tv}s</text>')

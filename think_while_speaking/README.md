@@ -40,13 +40,20 @@ OpenAI Realtime client / browser / WAV
 
 ## Public Benchmark Results (3,306 Items)
 
-All numbers below come from a single-run (`repeats=1`) evaluation of **`fishaudio/realtime1-mini-thinker`** on public **`vLLM-Omni`** (`bfloat16`, `MTP=3`, `--enable-prefix-caching`, `--reasoning-parser qwen3`, `--tool-call-parser qwen3_coder`, 8× NVIDIA B200, TP=1) with official recommended sampling (`f_temperature=0.6`, `a_temperature=0.3`, `top_p=0.95`, `seed=42`, `max_think_tokens=8192`, `system_prompt=""`, default `240/320` first-thought gate) across **6 public audio benchmarks (3,306 items total)**:
+> [!TIP]
+> **Full results are in [RESULTS.md](RESULTS.md):** all six offline settings with per-benchmark latency, truncation counts and request cost, Full-Duplex-Bench v1.0 / v1.5 for `tws.dual.realtime_server` next to the `realtime/` server, and [the flags to pass](RESULTS.md#settings-to-use) to get the measured configuration.
+
+All numbers below come from one run (`repeats=1`) of `bench/` at commit `734b3b8` with **`fishaudio/realtime1-mini-thinker`** on public **`vLLM-Omni`** (`bfloat16`, `MTP=3`, `--enable-prefix-caching`, one server per NVIDIA H200) across **6 public audio benchmarks (3,306 items total)**:
 
 - **Pure-speech interactive benchmarks (2,306 items)**: `Big-Bench Audio` (1,000), `AudioMC` (452 multi-turn dialogues), `VoiceBench AlpacaEval` (199), `VoiceBench CommonEval` (200), and `VoiceBench OpenBookQA` (455).
 - **Acoustic reasoning preservation (1,000 items, isolated)**: `MMAR` (1,000) is always reported separately and excluded from the speech-interactive latency and quality aggregates.
 
+The thinking budget and the system prompt follow the native-thinking protocol of [`evals/audio_understanding`](../evals/audio_understanding): `32,768` tokens and `system_prompt=""`. Sampling stays at the values this runtime recommends (`f_temperature=0.6`, `a_temperature=0.3`, `top_p=0.95`, `seed=42`) in place of that protocol's `1.0 / 0.9 / top-k 30`. They suit think-while-speaking better, because A starts to speak while F is still thinking, and a cooler A stays closer to what F has already settled. The suite was not run at the offline sampling values, so the tables do not measure that difference, and the scores are not comparable with the tables in `evals/audio_understanding`.
+
 > [!NOTE]
-> **Conservative latency accounting.** For `No-Think` and `Native`, `first_play_s` measures time to the first post-think text token plus a fixed `0.15s` simulated TTS buffer (`TTFT + 0.15s`). For all TWS modes, `first_play_s` measures time to the first complete speakable clause emitted to TTS plus `0.15s` (`First-Clause + 0.15s`), which puts TWS at a deliberate handicap on short turns. Every mode recorded **0 inference errors** and **0 control-tag leaks** (`<think>`, `</think>`, `<|im_end|>`, `<tool_call>`). AudioMC APR, VoiceBench 1–5 ratings, and BBA/MMAR semantic checks use a frozen LLM judge (`deepseek-v4.1-flash`); OpenBookQA uses deterministic MCQ extraction.
+> **Conservative latency accounting.** For `No-Think` and `Native`, `first_play_s` measures time to the first post-think text token plus a fixed `0.15s` simulated TTS buffer (`TTFT + 0.15s`). For all TWS modes, `first_play_s` measures time to the first complete speakable clause emitted to TTS plus `0.15s` (`First-Clause + 0.15s`), which puts TWS at a deliberate handicap on short turns. Every setting recorded **0 inference errors** and **0 control-tag leaks** (`<think>`, `</think>`, `<|im_end|>`, `<tool_call>`). AudioMC APR, VoiceBench 1–5 ratings, and BBA/MMAR semantic checks use a frozen LLM judge (DeepSeek V4.1 Flash, `deepseek/deepseek-v4.1-flash-1017`); OpenBookQA uses deterministic MCQ extraction.
+
+The two figures show the four modes at the default `240/320` gate.
 
 [![Realtime1-Mini-Thinker Public Benchmark Summary Table](assets/tws-benchmark-table.svg)](assets/tws-benchmark-table.svg)
 
@@ -54,31 +61,35 @@ All numbers below come from a single-run (`repeats=1`) evaluation of **`fishaudi
 
 ### Main Modes (`fishaudio/realtime1-mini-thinker` on Public `vLLM-Omni`)
 
-| Mode | BBA ↑ *(1,000)* | AudioMC ↑ *(452 APR)* | AlpacaEval ↑ *(199, /5)* | CommonEval ↑ *(200, /5)* | OpenBookQA ↑ *(455)* | Speech p50 ↓ | Speech p90 ↓ | Sub. p50 ↓ | Empty ↓ | Stall >100ms ↓ *(all / mseg)* | Server KV Hit ↑ | Req / Item | MMAR ↑ *(1,000, isolated)* |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **No-Think** *(`enable_thinking=False`)* | 61.4% *(57.0%)* | 37.61% | 4.482 | 3.795 | 88.79% | **0.29s** | **0.41s** | **0.29s** | 0.00% | 0.0% / 0.0% | 0.0% | 1.00 | **73.1%** *(73.6%)* |
-| **Native** *(Think-Then-Speak)* | **99.6%** *(98.5%)* | 61.73% | **4.814** | 4.205 | 93.63% | 1.22s | 4.91s | 1.22s | 1.65% | 0.0% / 0.0% | 39.9% | 1.00 | 71.8% *(71.8%)* |
-| **Think-First** *(Recommended)* | 97.7% *(92.8%)* | **63.94%** | 4.673 | **4.275** | **93.85%** | 1.31s | 1.92s | 1.31s | **0.00%** | 2.5% / 4.3% | **72.3%** | 2.73 | 73.0% *(73.5%)* |
-| **Speak-First** *(MPS v2+A2)* | 98.1% *(86.1%)* | 51.11% | 4.608 | 4.125 | 93.19% | 0.36s | 0.50s | 3.99s | **0.00%** | 2.7% / 2.7% | 63.3% | 4.47 | 67.5% *(59.3%)* |
+| Mode | BBA ↑ *(1,000)* | AudioMC ↑ *(452 APR)* | AlpacaEval ↑ *(199, /5)* | CommonEval ↑ *(200, /5)* | OpenBookQA ↑ *(455)* | Speech p50 ↓ | Speech p90 ↓ | Empty ↓ | Req / Item | MMAR ↑ *(1,000, isolated)* |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **No-Think** *(`enable_thinking=False`)* | 60.8% *(57.6%)* | 34.51% | 4.352 | 3.435 | 88.79% | **0.35s** | **0.44s** | 0.00% | 1.00 | **73.3%** *(73.6%)* |
+| **Native** *(Think-Then-Speak)* | **99.3%** *(98.2%)* | 55.75% | **4.658** | **4.085** | 94.51% | 1.43s | 5.89s | 2.04% | 1.00 | 70.9% *(71.2%)* |
+| **Think-First** *(default, `--pace 240/320`)* | 98.7% *(78.8%)* | **58.41%** | 4.533 | 4.040 | 94.51% | 1.13s | 1.70s | 0.00% | 7.91 | 71.9% *(67.8%)* |
+| **Think-First** *(`--pace 120/160`)* | 96.3% *(77.2%)* | 56.64% | 4.558 | 4.040 | **95.16%** | 0.86s | 1.26s | 0.00% | 7.66 | 72.7% *(69.2%)* |
+| **Speak-First** *(MPS v2+A2, `--pace 240/320`)* | 98.5% *(82.5%)* | 50.66% | 4.538 | 3.875 | 93.63% | 0.41s | 0.56s | 0.00% | 9.89 | 69.0% *(60.3%)* |
+| **Speak-First** *(MPS v2+A2, `--pace 120/160`)* | 97.5% *(80.8%)* | 49.56% | 4.593 | 3.940 | 94.07% | 0.41s | 0.55s | 0.00% | 9.40 | 68.6% *(59.4%)* |
 
-> Numbers in parentheses under **BBA** and **MMAR** are deterministic exact/regex accuracies alongside LLM-judge accuracies. **Empty** is the rate of turns with empty spoken output on the 2,306 speech-interactive items (all 38 empty turns in `Native` were `length`-truncated thinking blocks; `Native` also had `2.5%` empty replies on `MMAR`, vs. `0.00%` for every TWS mode). **Sub. p50** is median time to the first reasoning-backed clause (excluding `Speak-First` openers). **Req / Item** counts all client-initiated model requests on the 2,306 speech-interactive items. AudioMC APR is scored against the merged `pass_criteria` prompt (`APR = ARS`); `bench/datasets.py` also unpacks individual atomic rubrics from `ScaleAI/audiomc`, so offline per-rubric scoring is stricter.
+> Numbers in parentheses under **BBA** and **MMAR** are deterministic exact/regex accuracies alongside LLM-judge accuracies. The regex misses many spoken-style answers of the dual-stream modes, so read BBA by the judge ([RESULTS.md](RESULTS.md#notes-on-part-1)). **Empty** is the rate of turns with empty spoken output on the 2,306 speech-interactive items: all 47 empty `Native` turns spent the whole 32,768-token budget on thinking, and `Native` also had `2.6%` empty replies on `MMAR`, vs. `0.00%` for every TWS setting. **Req / Item** counts all client-initiated model requests on the 2,306 speech-interactive items. AudioMC **APR** is the share of dialogues that pass every atomic rubric item of `ScaleAI/audiomc`.
 
-### Per-Benchmark First-Audio Latency (`p50 / p90`, seconds)
+### Per-Benchmark First-Audio Latency (`p50 / p90`, seconds, `240/320` gate)
 
 | Benchmark (*items*) | Think p50 *(Native)* | No-Think | Native | Think-First | Speak-First |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`AudioMC`** (452) | 764 tok | 0.40s / 0.57s | 3.86s / 9.75s | **1.86s / 2.17s** *(4.5× p90)* | **0.49s / 0.72s** *(13.6× p90)* |
-| **`VoiceBench CommonEval`** (200) | 218 tok | 0.25s / 0.28s | 1.19s / 5.41s | 1.45s / **1.83s** *(3.0× p90)* | **0.31s / 0.36s** *(15.1× p90)* |
-| **`VoiceBench AlpacaEval`** (199) | 114 tok | 0.24s / 0.29s | 0.82s / 5.16s | 0.88s / **1.86s** *(2.8× p90)* | **0.33s / 0.38s** *(13.5× p90)* |
-| **`Big-Bench Audio`** (1,000) | 180 tok | 0.29s / 0.35s | 1.21s / 2.90s | 1.26s / **1.74s** *(1.7× p90)* | **0.34s / 0.42s** *(6.9× p90)* |
-| **`VoiceBench OpenBookQA`** (455) | 64 tok | 0.30s / 0.32s | 0.64s / 1.61s | 0.69s / 1.58s | **0.37s / 0.43s** *(3.7× p90)* |
-| **`MMAR`** (1,000, *isolated*) | 45 tok | 0.31s / 0.34s | 0.55s / 0.85s | 0.60s / 1.00s | **0.35s / 0.44s** *(1.9× p90)* |
+| **`AudioMC`** (452) | 1,033 tok | 0.40s / 0.57s | 4.74s / 11.44s | **1.55s / 2.15s** *(5.3× p90)* | **0.54s / 0.74s** *(15.4× p90)* |
+| **`VoiceBench CommonEval`** (200) | 270 tok | 0.23s / 0.30s | 1.31s / 6.18s | 1.13s / **1.70s** *(3.6× p90)* | **0.35s / 0.41s** *(15.1× p90)* |
+| **`VoiceBench AlpacaEval`** (199) | 163 tok | 0.27s / 0.31s | 0.94s / 4.57s | 1.06s / **1.60s** *(2.9× p90)* | **0.37s / 0.42s** *(10.9× p90)* |
+| **`Big-Bench Audio`** (1,000) | 267 tok | 0.35s / 0.40s | 1.42s / 3.64s | 1.07s / **1.49s** *(2.4× p90)* | **0.41s / 0.48s** *(7.5× p90)* |
+| **`VoiceBench OpenBookQA`** (455) | 87 tok | 0.36s / 0.38s | 0.74s / 1.89s | 0.82s / 1.40s *(1.4× p90)* | **0.42s / 0.49s** *(3.8× p90)* |
+| **`MMAR`** (1,000, *isolated*) | 59 tok | 0.36s / 0.44s | 0.64s / 1.02s | 0.80s / 1.29s | **0.42s / 0.55s** *(1.8× p90)* |
+
+The `120/160` columns are in [RESULTS.md](RESULTS.md#table-2-first-audio-latency-by-benchmark-p50--p90-seconds).
 
 ### Benchmark Findings and Trade-Offs
 
-1. **`No-Think` vs. `Native`**: Turning off `<think>` keeps p90 at `0.41s`, but `Big-Bench Audio` falls from `99.6%` to `61.4%` (`-38.2 pp`) and `AudioMC` falls from `61.73%` to `37.61%` (`-24.12 pp`). Turning `<think>` on restores reasoning accuracy at the cost of `4.91s` speech p90 (`9.75s` on `AudioMC`) and `1.65%` length-truncated empty replies (`4.2%` on `AudioMC`, `7.0%` on `CommonEval`, `2.5%` on `MMAR`).
-2. **`Think-First` (recommended default)**: Cuts speech-interactive p90 **2.6×** (`4.91s → 1.92s`) and `AudioMC` p90 **4.5×** (`9.75s → 2.17s`), brings empty truncated replies down to **`0.00%`** via `LIMIT_NOTE`, and edges past `Native` on `AudioMC` (`+2.21 pp`), `CommonEval` (`+0.070`), `OpenBookQA` (`+0.22 pp`), and isolated `MMAR` (`+1.2 pp`), with a **`72.3%`** server KV prefix-cache hit rate (`80.8%` on prompts ≥1,024 tokens). On the downside, `Big-Bench Audio` drops `-1.9 pp` (`99.6% → 97.7%`; deterministic regex `98.5% → 92.8%`), `AlpacaEval` drops `-0.141/5` (`4.814 → 4.673`), and median speech p50 is `0.08s` slower than `Native` (`1.31s` vs. `1.22s`) under the conservative first-clause metric. It sends `2.73` client requests/item, and `2.52%` of all turns (`4.33%` of multi-segment turns, mean gap `3.8 ms`) hit a `>100 ms` inter-segment rebuffer.
-3. **`Speak-First` (MPS v2 + A2)**: Lowers speech-interactive `p50 / p90` to **`0.36s / 0.50s`** (**9.8×** lower p90 than `Native`, and up to **15.1×** lower on `CommonEval` at `0.36s` / **13.6×** on `AudioMC` at `0.72s`), keeps empty turns at `0.00%`, keeps opener-to-substantive gap p50/p90 at `0.0 ms`, and holds `Big-Bench Audio` at `98.1%` and `OpenBookQA` at `93.19%`. Speaking before any `<think>` token costs **`-10.62 pp`** on multi-turn constraint-heavy `AudioMC` (`61.73% → 51.11%`) and **`-4.3 pp`** on isolated `MMAR` (`71.8% → 67.5%`), pushes the first *substantive* clause median out to `3.99s` while the opener plays, and sends `4.47` client requests/item.
+1. **`No-Think` vs. `Native`**: Turning off `<think>` keeps p90 at `0.44s`, but `Big-Bench Audio` falls from `99.3%` to `60.8%` (`-38.5 pp`) and `AudioMC` falls from `55.75%` to `34.51%` (`-21.24 pp`). Turning `<think>` on restores reasoning accuracy at the cost of `5.89s` speech p90 (`11.44s` on `AudioMC`) and `2.04%` empty replies whose thinking used the whole token budget (`5.1%` on `AudioMC`, `7.0%` on `CommonEval`, `2.6%` on `MMAR`).
+2. **`Think-First` (default)**: Cuts speech-interactive p90 **3.5×** (`5.89s → 1.70s`) and `AudioMC` p90 **5.3×** (`11.44s → 2.15s`), has no empty replies (a turn that reaches the thinking budget answers from what it has, via `LIMIT_NOTE`), and stays close to `Native` on quality: `-0.6 pp` on `Big-Bench Audio`, `-0.125/5` on `AlpacaEval`, `-0.045/5` on `CommonEval`, level on `OpenBookQA`, `+2.66 pp` on `AudioMC` and `+1.0 pp` on isolated `MMAR`. Part of the `AudioMC` and `MMAR` lead comes from `Native`'s empty replies, which count as wrong. On the downside it sends `7.91` client requests/item, `3.17%` of all turns hit a `>100 ms` inter-segment gap, and where thinking is short its median is slightly behind `Native` under the first-clause metric (`OpenBookQA` `0.82s` vs. `0.74s`, `MMAR` `0.80s` vs. `0.64s`). The `120/160` gate lowers speech `p50 / p90` to `0.86s / 1.26s` and costs `2.4 pp` on `Big-Bench Audio` (`98.7% → 96.3%`).
+3. **`Speak-First` (MPS v2 + A2)**: Lowers speech-interactive `p50 / p90` to **`0.41s / 0.56s`** (**10.6×** lower p90 than `Native`, and up to **15.4×** on `AudioMC` at `0.74s`), keeps empty turns at `0.00%`, and holds `Big-Bench Audio` at `98.5%`. Its first audio is a model-generated opening clause, and the reasoned content follows once F has produced it. Speaking before any `<think>` token costs **`-5.09 pp`** on multi-turn constraint-heavy `AudioMC` (`55.75% → 50.66%`), `-0.21/5` on `CommonEval` and **`-1.9 pp`** on isolated `MMAR` (`70.9% → 69.0%`), and it sends `9.89` client requests/item with a `>100 ms` gap in `6.98%` of turns. The gate changes little for this mode.
 
 ## Reproducing the Public Benchmarks
 
@@ -98,6 +109,8 @@ python -m bench.run_public_suite \
   --modes no_think,native,think_first,speak_first \
   --temperature-f 0.6 --temperature-a 0.3 --top-p 0.95 --seed 42 --max-think 8192 \
   --pace 240/320 --cache-dir ./bench_cache --out ./bench_runs --concurrency 6
+# The published tables used --max-think 32768 --max-tokens 32768, --pace 240/320 and 120/160 in separate --out
+# directories, and a server without parsers (no --server-parses); see RESULTS.md
 
 # 3a. Score deterministically offline (BBA regex, OpenBookQA MCQ, MMAR string_match, latency, rebuffer, KV hit)
 python -m bench.score_public_suite \
@@ -187,6 +200,7 @@ think_while_speaking/
 ├── assets/         # Vector SVG diagrams & 3,306-item public benchmark figures (tws-timeline, tws-benchmark-table, tws-latency-accuracy)
 ├── bench/          # Public HF dataset prep/loader (datasets.py), metrics/KV helpers (metrics.py), runner (run_public_suite.py, runconfig.py, baseline.py), scorer (score_public_suite.py, extract.py, judge.py)
 ├── scripts/        # Figure regeneration script (gen_benchmark_figures.py)
+├── RESULTS.md      # Offline benchmark tables (6 settings), Full-Duplex-Bench v1.0 / v1.5, and the measured flags
 ├── requirements.txt
 ├── tws/
 │   ├── model/      # ModelAdapter, 16 kHz WAV helpers, OpenAIChatAdapter (/v1/chat/completions),
@@ -253,7 +267,8 @@ Then launch any of the three Think-While-Speaking entrypoints from `think_while_
 cd ../think_while_speaking
 
 # Option A: OpenAI Realtime GA WebSocket server (ws://127.0.0.1:8795/v1/realtime, GET /health)
-# Add --first-segment speak_first for sub-500 ms p90 dynamic opening
+# Add --first-segment speak_first for a dynamic opening with first audio near 0.4 s at the median
+# Add --temperature-f 0.6 --temperature-a 0.3 --top-p 0.95 --max-continuation 8192 for the measured configuration (RESULTS.md)
 python -m tws.dual.realtime_server \
   --thinker-url http://127.0.0.1:8000/v1 \
   --thinker-model fishaudio/realtime1-mini-thinker \
@@ -287,7 +302,7 @@ python -m tws.dual.demo \
 Useful flags:
 - `--first-segment {think_first,speak_first}` (all entrypoints, default `think_first`): selects Think-First or MPS v2+A2 dynamic Speak-First (`web` can also toggle modes live in the browser UI).
 - `--opener-max-tokens N` / `--opener-grace-tokens N` (all entrypoints, defaults `20` / `12`): soft target and punctuation grace window for dynamic `speak_first` openers.
-- `--temperature-f T` / `--temperature-a T` / `--top-p P` / `--seed N` (all entrypoints, optional): split sampling overrides for Formulation (F) and Articulation (A), matching the public benchmark protocol (`0.6 / 0.3 / 0.95 / 42`) when set.
+- `--temperature-f T` / `--temperature-a T` / `--top-p P` / `--seed N` (all entrypoints, optional): split sampling overrides for Formulation (F) and Articulation (A), matching the public benchmark protocol (`0.6 / 0.3 / 0.95 / 42`) when set. Without them `realtime_server`, `web` and `demo` sample greedily (temperature `0.0`); [RESULTS.md](RESULTS.md#settings-to-use) lists the measured configuration.
 - `--instructions "..."` (`realtime_server` / `web`): overrides the default voice-only `system` prompt (pass `""` to omit it).
 - `--pace {240/320,120/160,80/120}` (`realtime_server` and `bench.run_public_suite`, default `240/320`): sets the first mid-thought A threshold (`web` switches presets live in the browser UI).
 - `--max-think N` (all entrypoints, default `8192`): maximum F thinking tokens per turn; `--no-thinking` (`realtime_server`) disables `<think>` globally.
@@ -305,12 +320,13 @@ Useful flags:
 > [!IMPORTANT]
 > - **Verified on CPU loopback**: all 23 tests in `tests/` pass, covering scripted `/v1/chat/completions`, closed-think `enable_thinking=False`, split F/A sampling (`f_temperature` / `a_temperature` / `top_p` / `seed`), bilingual (`zh` / `en`) control prompt selection, `--reasoning-parser` / `--server-parses` empty-reasoning and `length` tool guards, Way A `continue_final_message` normalization, MPS v2+A2 `speak_first` soft-cap / grace-window / `no_boundary` / `tool_suppressed`, one-shot `final_rescue` with structured and raw tool calls, Stage A+ punctuation boundaries, `input_audio` WAV encoding, loopback ATD, `/v1/realtime` draft/overlap/barge-in, `[interrupted by user]` + empty-turn drop history semantics, pinned `FISH_VOICE`, CLI + Web UI live mode toggle, browser `/ws` + `node --check`, WAV replay, and the offline `bench/` loopback runner/scorer (`client_kv_usage` bucketing and strict MMAR isolation).
 > - **Verified on live GPU (`fishaudio/realtime1-mini-thinker` on public `vLLM-Omni`)**:
->   - **3,306-item public benchmark suite (6 benchmarks × 4 modes)** on 8× B200 with public `vLLM-Omni` (`MTP=3`, APC, `--reasoning-parser qwen3`, `--tool-call-parser qwen3_coder`, official sampling `0.6 / 0.3 / 0.95`, `seed=42`, `max_think=8192`, default `240/320` gate). The benchmark results above come from the aligned `vLLM-Omni` evaluation pipeline under the same protocol; the standalone `bench/` package here has been verified via CPU loopback tests and real manifest loading.
+>   - **3,306-item public benchmark suite (6 benchmarks × 6 settings)** on NVIDIA H200 with public `vLLM-Omni` (`MTP=3`, APC, no reasoning or tool-call parser, sampling `0.6 / 0.3 / 0.95`, `seed=42`, `max_think=32768`, `240/320` and `120/160` gates), run with the `bench/` package of this directory at commit `734b3b8`. The benchmark results above and in [RESULTS.md](RESULTS.md) come from that run.
+>   - **Full-Duplex-Bench v1.0 / v1.5** through [`evals/duplex_interaction`](../evals/duplex_interaction) against `tws.dual.realtime_server` with `realtime/atd_server` and local `sgl-omni` `s2-pro` (`--tts server`) on H200, in four settings ([RESULTS.md](RESULTS.md#part-2-full-duplex-bench-v10-and-v15)).
 >   - **Live real-time voice serving** on B200 (`vLLM-Omni` + `realtime/atd_server` + hosted Fish `s2-pro` TTS) across `/v1/realtime` audio E2E, concurrent F/A overlap, multi-step tool calling, mid-turn barge-in + next-turn TWS, live browser AudioWorklet UI sessions, 10-scenario barge-in history A/B test, and 50-question `system_prompt` trade-off check.
 > - **Not yet verified / known limitations**:
->   - Local self-hosted `sgl-omni` `s2-pro` TTS (`--tts server`) and `SGLang-Omni` as the Thinker backend have not yet been tested end-to-end on GPU with `think_while_speaking/` (validated via CPU loopback and protocol parity with `realtime/`).
->   - The repository's `evals/duplex_interaction` and `evals/tau_voice` harnesses have not yet been run end-to-end against `tws.dual.realtime_server`.
->   - Because the runtime runs training-free over an unmodified checkpoint, `Think-First` trades `-1.9 pp` on `Big-Bench Audio` for `2.6×` lower speech p90 latency, and `Speak-First` trades `-10.62 pp` on `AudioMC` and `-4.3 pp` on isolated `MMAR` for sub-500 ms p90 latency; base-model speech-recognition mistakes on very fast or clipped audio can also occur.
+>   - `SGLang-Omni` as the Thinker backend has not yet been tested end-to-end on GPU with `think_while_speaking/` (validated via CPU loopback and protocol parity with `realtime/`).
+>   - [`evals/tau_voice`](../evals/tau_voice) has not yet been run against `tws.dual.realtime_server`. Of [`evals/duplex_interaction`](../evals/duplex_interaction), Full-Duplex-Bench v3 and the Cekura set are not part of the published results.
+>   - Because the runtime runs training-free over an unmodified checkpoint, `Think-First` trades `-0.6 pp` on `Big-Bench Audio` for `3.5×` lower speech p90 latency, and `Speak-First` trades `-5.09 pp` on `AudioMC` and `-1.9 pp` on isolated `MMAR` for a `0.41s` median first audio; base-model speech-recognition mistakes on very fast or clipped audio can also occur.
 >   - Keep `--max-think` at or below `max_new_tokens` (handled automatically in all CLI entrypoints) so Formulation finishes in one request without mid-`<think>` continuation.
 
 ## Tests
